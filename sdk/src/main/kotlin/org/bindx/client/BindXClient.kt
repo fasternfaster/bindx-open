@@ -312,7 +312,7 @@ class BindXClient private constructor(
         }
 
         /**
-         * Connects to the local BindX Model Binder daemon (with fallback to legacy AI Hub daemon if present).
+         * Connects to the local BindX Model Binder daemon.
          */
         fun connect(
             context: Context,
