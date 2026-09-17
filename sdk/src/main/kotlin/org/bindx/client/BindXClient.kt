@@ -1,4 +1,4 @@
-﻿package org.bindx.client
+package org.bindx.client
 
 import android.content.ComponentName
 import android.content.Context
@@ -258,13 +258,8 @@ class BindXClient private constructor(
         const val BINDX_RUNTIME_PACKAGE = "org.bindx.runtime"
         const val BINDX_ACTION = "org.bindx.runtime.service.BIND"
 
-        // Legacy compatibility identifiers
-        const val LEGACY_AI_HUB_PACKAGE = "com.aihub.daemon"
-        const val LEGACY_AI_HUB_ACTION = "com.aihub.daemon.action.BIND_SERVICE"
-
         fun isInstalled(context: Context): Boolean {
-            return isPackageInstalled(context, BINDX_RUNTIME_PACKAGE) ||
-                   isPackageInstalled(context, LEGACY_AI_HUB_PACKAGE)
+            return isPackageInstalled(context, BINDX_RUNTIME_PACKAGE)
         }
 
         private fun isPackageInstalled(context: Context, packageName: String): Boolean {
@@ -307,12 +302,7 @@ class BindXClient private constructor(
         }
 
         fun openBindX(context: Context) {
-            val targetPkg = if (isPackageInstalled(context, BINDX_RUNTIME_PACKAGE)) {
-                BINDX_RUNTIME_PACKAGE
-            } else {
-                LEGACY_AI_HUB_PACKAGE
-            }
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPkg)
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(BINDX_RUNTIME_PACKAGE)
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launchIntent)
@@ -364,13 +354,7 @@ class BindXClient private constructor(
             }
 
             try {
-                var bound = context.bindService(intent, connection, flags)
-                if (!bound && isPackageInstalled(context, LEGACY_AI_HUB_PACKAGE)) {
-                    val fallbackIntent = Intent(LEGACY_AI_HUB_ACTION).apply {
-                        setPackage(LEGACY_AI_HUB_PACKAGE)
-                    }
-                    bound = context.bindService(fallbackIntent, connection, flags)
-                }
+                val bound = context.bindService(intent, connection, flags)
 
                 if (!bound) {
                     onError?.invoke(
