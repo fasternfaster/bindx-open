@@ -372,4 +372,4 @@ class BindXClient private constructor(
 }
 
 class BindXException(val errorCode: Int, message: String) :
-    RuntimeException("BindX error []: ")
+    RuntimeException("BindX error [$errorCode]: $message")

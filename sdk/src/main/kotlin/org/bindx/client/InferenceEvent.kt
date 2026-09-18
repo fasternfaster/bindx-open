@@ -1,6 +1,21 @@
-﻿package org.bindx.client
+package org.bindx.client
 
 import android.content.Intent
+
+enum class ClientOptimizationTier {
+    FULLY_ACCELERATED,    // Tier 1: Hexagon HTP NPU
+    SUB_OPTIMAL_FALLBACK, // Tier 2: GGUF on NPU-capable device
+    PLATFORM_NATIVE,      // Tier 3: Universal CPU (KleidiAI / NEON)
+    UNKNOWN
+}
+
+data class RouteEvaluation(
+    val rawRoute: String,
+    val tier: ClientOptimizationTier,
+    val badge: String,
+    val userMessage: String,
+    val hasSidecarMetadata: Boolean
+)
 
 /**
  * Structured events emitted during the lifecycle of an inference request.
@@ -9,8 +24,34 @@ sealed class InferenceEvent {
     /** Token delta received from the inference engine. */
     data class Token(val text: String) : InferenceEvent()
 
-    /** Route selected by BindX (LOCAL_NPU, LOCAL_CPU, or CLOUD_GATEWAY). */
-    data class Routing(val route: String) : InferenceEvent()
+    /** Route selected by BindX with hardware optimization details. */
+    data class Routing(val route: String) : InferenceEvent() {
+        fun evaluate(): RouteEvaluation {
+            return when {
+                route.contains("NPU", ignoreCase = true) -> RouteEvaluation(
+                    rawRoute = route,
+                    tier = ClientOptimizationTier.FULLY_ACCELERATED,
+                    badge = "🟢 NPU (HTP)",
+                    userMessage = "Hardware Accelerated: Executing full graph on Qualcomm Hexagon NPU.",
+                    hasSidecarMetadata = !route.contains("Inferred", ignoreCase = true)
+                )
+                route.contains("Fallback", ignoreCase = true) -> RouteEvaluation(
+                    rawRoute = route,
+                    tier = ClientOptimizationTier.SUB_OPTIMAL_FALLBACK,
+                    badge = "🟡 CPU Fallback",
+                    userMessage = "Compatibility Mode: Your device supports NPU acceleration, but this model is GGUF format. Running on CPU cores.",
+                    hasSidecarMetadata = !route.contains("Inferred", ignoreCase = true)
+                )
+                else -> RouteEvaluation(
+                    rawRoute = route,
+                    tier = ClientOptimizationTier.PLATFORM_NATIVE,
+                    badge = "🟢 CPU (KleidiAI)",
+                    userMessage = "Platform Optimized: Running on CPU with Arm KleidiAI / NEON vectorization.",
+                    hasSidecarMetadata = !route.contains("Inferred", ignoreCase = true)
+                )
+            }
+        }
+    }
 
     /** User consent required; provides the intent to display the ConsentActivity modal. */
     data class ConsentRequired(val consentIntent: Intent) : InferenceEvent()

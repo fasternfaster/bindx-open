@@ -1,4 +1,4 @@
-﻿package org.bindx.core
+package org.bindx.core
 
 object BindXError {
     const val ERROR_UNAUTHORIZED = 401
@@ -18,6 +18,6 @@ object BindXError {
         ERROR_QUOTA_EXCEEDED -> "Daily quota or rate limit exceeded for this application."
         ERROR_OOM -> "Device RAM pressure prevented model from being loaded."
         ERROR_CANCELLED -> "Inference was cancelled by caller or user action."
-        else -> "An unexpected BindX error occurred (code: )."
+        else -> "An unexpected BindX error occurred (code: $code)."
     }
 }
