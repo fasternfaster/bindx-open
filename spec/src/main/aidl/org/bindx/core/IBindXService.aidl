@@ -2,6 +2,8 @@ package org.bindx.core;
 
 import org.bindx.core.InferenceRequest;
 import org.bindx.core.IInferenceCallback;
+import org.bindx.core.AudioChunk;
+import org.bindx.core.IAudioStreamCallback;
 
 interface IBindXService {
     int getServiceVersion();
@@ -22,4 +24,19 @@ interface IBindXService {
         int completionTokens,
         long timestampMs
     );
+
+    /**
+     * Start a real-time streaming audio recognition session (Lane 4: Audio Chunk Lane - IPC-04.1).
+     */
+    void startAudioStream(in InferenceRequest request, in IAudioStreamCallback callback);
+
+    /**
+     * Stream a sliding 16 kHz 16-bit PCM audio chunk to the active audio session.
+     */
+    oneway void streamAudioChunk(String requestId, in AudioChunk chunk);
+
+    /**
+     * Mark end of audio input for the given audio session to trigger final endpointing.
+     */
+    oneway void endAudioStream(String requestId);
 }

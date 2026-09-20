@@ -8,8 +8,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import org.bindx.core.AudioChunk
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
+import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
@@ -18,6 +20,8 @@ import org.bindx.core.ModelTier
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.util.UUID
 
@@ -222,6 +226,156 @@ class BindXClient private constructor(
         }
 
         awaitClose {
+            try {
+                service.cancelInference(request.requestId)
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Primary Streaming STT API: Stream 16 kHz audio chunks and receive transcribed tokens directly.
+     *
+     * @param chunks Flow of [AudioChunk]s (500ms sliding windows of 16 kHz 16-bit mono linear PCM).
+     * @param preferredModelId Optional model ID to target a specific STT model.
+     * @param sessionId Optional session identifier for conversational continuity.
+     * @return Flow emitting partial word tokens as speech is recognized in real time.
+     */
+    fun streamAudio(
+        chunks: Flow<AudioChunk>,
+        preferredModelId: String? = null,
+        sessionId: String? = null
+    ): Flow<String> = callbackFlow {
+        val request = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            prompt = "",
+            modality = Modality.STT,
+            preferredModelId = preferredModelId,
+            executionMode = ExecutionMode.INTERACTIVE
+        )
+
+        val callback = object : IAudioStreamCallback.Stub() {
+            override fun onPartialToken(token: String) {
+                trySend(token)
+            }
+
+            override fun onFinalTranscript(transcript: String) {
+                close()
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String) {
+                close(BindXException(errorCode, errorMessage))
+            }
+        }
+
+        try {
+            service.startAudioStream(request, callback)
+        } catch (e: Exception) {
+            close(e)
+            return@callbackFlow
+        }
+
+        val chunkJob = launch {
+            try {
+                chunks.collect { chunk ->
+                    service.streamAudioChunk(request.requestId, chunk)
+                    if (chunk.isLast) {
+                        service.endAudioStream(request.requestId)
+                    }
+                }
+                service.endAudioStream(request.requestId)
+            } catch (e: Exception) {
+                try {
+                    service.cancelInference(request.requestId)
+                } catch (_: Exception) {}
+                close(e)
+            }
+        }
+
+        awaitClose {
+            chunkJob.cancel()
+            try {
+                service.cancelInference(request.requestId)
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Convenience wrapper to stream raw linear PCM byte chunks (16 kHz mono 16-bit).
+     */
+    fun streamAudioPcm(
+        pcmChunks: Flow<ByteArray>,
+        preferredModelId: String? = null,
+        sessionId: String? = null
+    ): Flow<String> {
+        var seq = 0L
+        return streamAudio(
+            chunks = pcmChunks.map { bytes ->
+                AudioChunk(
+                    pcmData = bytes,
+                    sequenceNumber = seq++,
+                    timestampMs = System.currentTimeMillis()
+                )
+            },
+            preferredModelId = preferredModelId,
+            sessionId = sessionId
+        )
+    }
+
+    /**
+     * Advanced Streaming STT API: Stream full lifecycle [AudioStreamEvent]s (partials, final transcript, errors).
+     */
+    fun streamAudioEvents(
+        chunks: Flow<AudioChunk>,
+        request: InferenceRequest = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            prompt = "",
+            modality = Modality.STT,
+            executionMode = ExecutionMode.INTERACTIVE
+        )
+    ): Flow<AudioStreamEvent> = callbackFlow {
+        val callback = object : IAudioStreamCallback.Stub() {
+            override fun onPartialToken(token: String) {
+                trySend(AudioStreamEvent.PartialToken(token))
+            }
+
+            override fun onFinalTranscript(transcript: String) {
+                trySend(AudioStreamEvent.FinalTranscript(transcript))
+                close()
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String) {
+                trySend(AudioStreamEvent.Error(errorCode, errorMessage))
+                close(BindXException(errorCode, errorMessage))
+            }
+        }
+
+        try {
+            service.startAudioStream(request, callback)
+        } catch (e: Exception) {
+            close(e)
+            return@callbackFlow
+        }
+
+        val chunkJob = launch {
+            try {
+                chunks.collect { chunk ->
+                    service.streamAudioChunk(request.requestId, chunk)
+                    if (chunk.isLast) {
+                        service.endAudioStream(request.requestId)
+                    }
+                }
+                service.endAudioStream(request.requestId)
+            } catch (e: Exception) {
+                try {
+                    service.cancelInference(request.requestId)
+                } catch (_: Exception) {}
+                close(e)
+            }
+        }
+
+        awaitClose {
+            chunkJob.cancel()
             try {
                 service.cancelInference(request.requestId)
             } catch (_: Exception) {}
