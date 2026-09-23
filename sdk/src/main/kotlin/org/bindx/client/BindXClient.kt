@@ -34,7 +34,12 @@ data class DiscoveredModel(
     val modality: String,
     val tier: String,
     val sizeBytes: Long,
-    val isResident: Boolean
+    val isResident: Boolean,
+    /**
+     * For [Modality.STT] only: "streaming" (Sherpa/Zipformer Lane 4) or "batch" (Whisper prompt(STT)).
+     * Empty for non-STT models.
+     */
+    val sttMode: String = ""
 )
 
 /**
@@ -400,12 +405,32 @@ class BindXClient private constructor(
                         modality = obj.getString("modality"),
                         tier = obj.getString("tier"),
                         sizeBytes = obj.optLong("sizeBytes", 0L),
-                        isResident = obj.optBoolean("isResident", false)
+                        isResident = obj.optBoolean("isResident", false),
+                        sttMode = obj.optString("sttMode", "")
                     )
                 )
             }
         } catch (_: Exception) {}
         return result
+    }
+
+    /**
+     * Preferred Hub STT path from installed models.
+     * Streaming Sherpa wins over batch Whisper when both are present.
+     */
+    fun preferredSttMode(): HubSttMode {
+        val stt = getAvailableModels(Modality.STT)
+        if (stt.any { it.sttMode.equals(HubSttMode.STREAMING.json, ignoreCase = true) }) {
+            return HubSttMode.STREAMING
+        }
+        if (stt.any { it.sttMode.equals(HubSttMode.BATCH.json, ignoreCase = true) }) {
+            return HubSttMode.BATCH
+        }
+        // Legacy catalogs without sttMode: capability alone means some STT exists — treat as batch.
+        if (stt.isNotEmpty() || hasCapability(Modality.STT)) {
+            return HubSttMode.BATCH
+        }
+        return HubSttMode.NONE
     }
 
     companion object {

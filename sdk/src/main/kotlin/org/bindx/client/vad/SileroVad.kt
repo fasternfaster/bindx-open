@@ -181,6 +181,8 @@ class SileroVadGate(
         var firstForwardLatencyMs: Long = -1,
         var bargeTriggered: Boolean = false,
         var bargeLatencyMs: Long = -1,
+        /** Continuous speech ms while TTS plays (nomination before trip). */
+        var speechRunMs: Long = 0,
     )
 
     val stats = Stats()
@@ -216,6 +218,7 @@ class SileroVadGate(
         stats.firstForwardLatencyMs = -1
         stats.bargeTriggered = false
         stats.bargeLatencyMs = -1
+        stats.speechRunMs = 0
     }
 
     /**
@@ -236,12 +239,14 @@ class SileroVadGate(
                 if (speech) {
                     if (bargeArmStartMs == null) bargeArmStartMs = System.currentTimeMillis()
                     speechRunMs += frameMs
+                    stats.speechRunMs = speechRunMs
                     if (!stats.bargeTriggered && speechRunMs >= bargeSustainMs) {
                         stats.bargeTriggered = true
                         stats.bargeLatencyMs = System.currentTimeMillis() - (bargeArmStartMs ?: ttsSince)
                     }
                 } else {
                     speechRunMs = 0
+                    stats.speechRunMs = 0
                     bargeArmStartMs = null
                 }
             }
