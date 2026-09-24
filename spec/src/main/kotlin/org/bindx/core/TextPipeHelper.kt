@@ -61,46 +61,44 @@ object TextPipeHelper {
             throw IllegalArgumentException("Prompt too large for pipe: ${bytes.size} bytes > $MAX_PIPE_BYTES")
         }
 
-        return original.copy(prompt = "", promptPipe = openReadEnd(bytes))
+        return original.copy(prompt = "", promptPipe = openReadEnd(bytes, null))
     }
 
     /**
-     * Creates piped request handling both prompt and systemPrompt if either is large.
-     * If systemPrompt is large, it is prepended to prompt with separator and cleared.
+     * Pipes prompt and, when it is also over the threshold, systemPrompt.
+     * A small system prompt stays in the parcel. Returns [original] when nothing is large
+     * or a pipe is already attached.
      */
-    fun createPipedRequestWithSystemPrompt(original: InferenceRequest): InferenceRequest {
+    fun pipeIfNeeded(original: InferenceRequest): InferenceRequest {
+        if (original.promptPipe != null) return original
+        val system = original.systemPrompt
         val promptLarge = shouldUsePipe(original.prompt)
-        val systemLarge = original.systemPrompt?.let { shouldUsePipe(it) } ?: false
-        
+        val systemLarge = system != null && shouldUsePipe(system)
         if (!promptLarge && !systemLarge) return original
 
-        val combined = if (systemLarge) {
-            // Combine systemPrompt and prompt for single pipe
-            "${original.systemPrompt}\n\n---\n\n${original.prompt}"
-        } else {
-            original.prompt
+        val promptBytes = original.prompt.toByteArray(Charsets.UTF_8)
+        val systemBytes = if (systemLarge) system?.toByteArray(Charsets.UTF_8) else null
+        val total = promptBytes.size + (systemBytes?.size ?: 0)
+        if (total > MAX_PIPE_BYTES) {
+            throw IllegalArgumentException("Prompt too large for pipe: $total bytes > $MAX_PIPE_BYTES")
         }
-
-        val bytes = combined.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_PIPE_BYTES) {
-            throw IllegalArgumentException("Combined prompt too large: ${bytes.size}")
-        }
-
-        val readSide = openReadEnd(bytes)
-
-        return if (systemLarge) {
-            original.copy(prompt = "", systemPrompt = null, promptPipe = readSide)
-        } else {
-            original.copy(prompt = "", promptPipe = readSide)
-        }
+        return original.copy(
+            prompt = "",
+            systemPrompt = if (systemBytes != null) null else original.systemPrompt,
+            promptPipe = openReadEnd(promptBytes, systemBytes)
+        )
     }
+
+    /** @see pipeIfNeeded */
+    fun createPipedRequestWithSystemPrompt(original: InferenceRequest): InferenceRequest = pipeIfNeeded(original)
 
     /**
      * Opens the read end and starts the framed write on a background thread.
      * On device this is a POSIX pipe. Local unit tests get a [PipedInputStream]
      * because android.jar's createPipe() returns null.
      */
-    private fun openReadEnd(bytes: ByteArray): ParcelFileDescriptor {
+    private fun openReadEnd(prompt: ByteArray, system: ByteArray?): ParcelFileDescriptor {
+        val written = prompt.size + (system?.size ?: 0)
         val pipe = try {
             ParcelFileDescriptor.createPipe()
         } catch (e: RuntimeException) {
@@ -108,8 +106,8 @@ object TextPipeHelper {
         }
         if (pipe != null && pipe.size >= 2 && pipe[0] != null && pipe[1] != null) {
             val writeSide = pipe[1]
-            startWriter(bytes) {
-                ParcelFileDescriptor.AutoCloseOutputStream(writeSide).use { writeFramed(it, bytes) }
+            startWriter(written) {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeSide).use { writeFramed(it, prompt, system) }
             }
             return pipe[0]
         }
@@ -118,8 +116,8 @@ object TextPipeHelper {
         val output = PipedOutputStream(input)
         val marker = localPipeMarker()
         jvmReads[marker] = input
-        startWriter(bytes) {
-            output.use { writeFramed(it, bytes) }
+        startWriter(written) {
+            output.use { writeFramed(it, prompt, system) }
         }
         return marker
     }
@@ -130,11 +128,11 @@ object TextPipeHelper {
         return ctor.newInstance(*arrayOfNulls<ParcelFileDescriptor>(1)) as ParcelFileDescriptor
     }
 
-    private fun startWriter(bytes: ByteArray, body: () -> Unit) {
+    private fun startWriter(byteCount: Int, body: () -> Unit) {
         Thread {
             try {
                 body()
-                Log.i(TAG, "Pipe write complete: ${bytes.size} bytes with length prefix")
+                Log.i(TAG, "Pipe write complete: $byteCount bytes")
             } catch (e: Exception) {
                 Log.e(TAG, "Pipe write failed: ${e.message}", e)
             }
@@ -146,13 +144,16 @@ object TextPipeHelper {
     }
 
     /**
-     * Writes text as: 4-byte BE length + bytes + 4-byte 0 terminator.
+     * Frame: 4-byte BE prompt length, prompt bytes, 4-byte BE system length, system bytes.
+     * System length 0 means the system prompt was not put on the pipe.
      */
-    private fun writeFramed(out: OutputStream, bytes: ByteArray) {
+    private fun writeFramed(out: OutputStream, prompt: ByteArray, system: ByteArray?) {
         val framed = DataOutputStream(out)
-        framed.writeInt(bytes.size)
-        framed.write(bytes)
-        framed.writeInt(0)
+        framed.writeInt(prompt.size)
+        if (prompt.isNotEmpty()) framed.write(prompt)
+        val systemBytes = system ?: ByteArray(0)
+        framed.writeInt(systemBytes.size)
+        if (systemBytes.isNotEmpty()) framed.write(systemBytes)
         framed.flush()
     }
 
@@ -160,7 +161,9 @@ object TextPipeHelper {
      * Reads text with length-prefix validation. Throws on truncation, timeout, or size cap breach.
      * Does NOT swallow errors - caller must handle failure as hard error.
      */
-    fun readTextBlocking(fd: ParcelFileDescriptor): String {
+    fun readTextBlocking(fd: ParcelFileDescriptor): String = readFrame(fd).first
+
+    private fun readFrame(fd: ParcelFileDescriptor): Pair<String, String?> {
         val jvm = jvmReads.remove(fd)
         if (jvm != null) {
             jvm.use { return readFramed(it) }
@@ -171,7 +174,7 @@ object TextPipeHelper {
         ParcelFileDescriptor.AutoCloseInputStream(fd).use { return readFramed(it) }
     }
 
-    private fun readFramed(raw: InputStream): String {
+    private fun readFramed(raw: InputStream): Pair<String, String?> {
         val startTime = System.currentTimeMillis()
         val input = DataInputStream(raw)
         val length = try {
@@ -186,10 +189,30 @@ object TextPipeHelper {
         if (length > MAX_PIPE_BYTES) {
             throw IllegalStateException("Pipe payload too large: $length > $MAX_PIPE_BYTES")
         }
-        if (length == 0) {
-            return ""
+        val promptBytes = readExact(input, length, startTime)
+        val promptText = String(promptBytes, Charsets.UTF_8)
+        val systemLen = try {
+            input.readInt()
+        } catch (e: EOFException) {
+            throw IllegalStateException("Pipe truncated: missing system length", e)
         }
+        if (systemLen < 0) {
+            throw IllegalStateException("Invalid system length: $systemLen")
+        }
+        if (systemLen > MAX_PIPE_BYTES) {
+            throw IllegalStateException("Pipe system prompt too large: $systemLen > $MAX_PIPE_BYTES")
+        }
+        val systemText = if (systemLen == 0) {
+            null
+        } else {
+            String(readExact(input, systemLen, startTime), Charsets.UTF_8)
+        }
+        Log.i(TAG, "Pipe read complete: ${promptText.length} chars, $length bytes")
+        return promptText to systemText
+    }
 
+    private fun readExact(input: DataInputStream, length: Int, startTime: Long): ByteArray {
+        if (length == 0) return ByteArray(0)
         val bytes = ByteArray(length)
         var totalRead = 0
         while (totalRead < length) {
@@ -207,54 +230,34 @@ object TextPipeHelper {
             if (read == 0) continue
             totalRead += read
         }
-
-        val terminator = try {
-            input.readInt()
-        } catch (e: EOFException) {
-            throw IllegalStateException("Pipe truncated: missing terminator", e)
-        }
-        if (terminator != 0) {
-            throw IllegalStateException("Missing terminator after payload, got $terminator")
-        }
-
-        val result = String(bytes, Charsets.UTF_8)
-        Log.i(TAG, "Pipe read complete: ${result.length} chars, $length bytes with validation")
-        return result
+        return bytes
     }
 
     /**
-     * Resolves prompt from pipe. Throws on failure - does NOT fall back to cleared prompt field.
-     * Caller must treat failure as hard error.
+     * Reads the pipe when present. Throws on failure and does not fall back to the cleared prompt.
+     * A system prompt that stayed in the parcel is kept. One that was piped is restored from the frame.
      */
-    fun resolvePrompt(request: InferenceRequest): String {
-        val pipe = request.promptPipe ?: return request.prompt
-        
+    fun resolveRequest(request: InferenceRequest): InferenceRequest {
+        val pipe = request.promptPipe ?: return request
         try {
-            return readTextBlocking(pipe)
+            val (prompt, pipedSystem) = readFrame(pipe)
+            return request.copy(
+                prompt = prompt,
+                systemPrompt = pipedSystem ?: request.systemPrompt,
+                promptPipe = null
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Pipe resolve failed for ${request.requestId}: ${e.message}", e)
-            throw e // Do NOT return empty prompt - fail hard
+            throw e
         } finally {
             try { pipe.close() } catch (_: Exception) {}
         }
     }
 
-    /**
-     * Resolves prompt with combined systemPrompt handling.
-     * If systemPrompt was merged, splits it back.
-     */
-    fun resolvePromptWithSystemPrompt(request: InferenceRequest): Pair<String, String?> {
-        if (request.promptPipe == null) {
-            return Pair(request.prompt, request.systemPrompt)
-        }
+    fun resolvePrompt(request: InferenceRequest): String = resolveRequest(request).prompt
 
-        val combined = resolvePrompt(request)
-        // Check if it contains our separator for merged systemPrompt
-        if (combined.contains("\n\n---\n\n") && request.systemPrompt == null && request.prompt.isEmpty()) {
-            // This was a merged payload - try to split (best effort)
-            // For simplicity, return as prompt, caller can handle
-            return Pair(combined, null)
-        }
-        return Pair(combined, request.systemPrompt)
+    fun resolvePromptWithSystemPrompt(request: InferenceRequest): Pair<String, String?> {
+        val resolved = resolveRequest(request)
+        return resolved.prompt to resolved.systemPrompt
     }
 }

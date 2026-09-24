@@ -106,6 +106,13 @@ class BindXClient private constructor(
             maxTokens = maxTokens,
             allowCloudFallback = allowCloudFallback
         )
+        val outgoing = try {
+            TextPipeHelper.pipeIfNeeded(request)
+        } catch (e: Exception) {
+            close(e)
+            return@callbackFlow
+        }
+        val ownsPipe = outgoing !== request
 
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {}
@@ -129,21 +136,25 @@ class BindXClient private constructor(
         }
 
         try {
-            service.streamInference(request, callback)
+            service.streamInference(outgoing, callback)
         } catch (e: Exception) {
             close(e)
+        } finally {
+            if (ownsPipe) {
+                try { outgoing.promptPipe?.close() } catch (_: Exception) {}
+            }
         }
 
         awaitClose {
             try {
-                service.cancelInference(request.requestId)
+                service.cancelInference(outgoing.requestId)
             } catch (_: Exception) {}
         }
     }
 
     /**
      * Persist a client-side audit row on BindX (does not run inference).
-     * IPC-02: Now supports pipe for large STT audio base64 payloads
+     * Large prompts go out on promptPipe. A failed pipe is not retried as an in-band string.
      */
     fun recordSpokeAudit(
         prompt: String,
@@ -166,14 +177,10 @@ class BindXClient private constructor(
         )
 
         val request = try {
-            if (TextPipeHelper.shouldUsePipe(prompt)) {
-                Log.i("BindXClient", "recordSpokeAudit large payload - using pipe: ${prompt.length} chars")
-                TextPipeHelper.createPipedRequestWithSystemPrompt(baseRequest)
-            } else {
-                baseRequest
-            }
+            TextPipeHelper.pipeIfNeeded(baseRequest)
         } catch (e: Exception) {
-            baseRequest
+            Log.w("BindXClient", "recordSpokeAudit pipe failed: ${e.message}")
+            return
         }
 
         try {
@@ -242,15 +249,27 @@ class BindXClient private constructor(
             }
         }
 
-        try {
-            service.streamInference(request, callback)
+        val outgoing = try {
+            TextPipeHelper.pipeIfNeeded(request)
         } catch (e: Exception) {
             close(e)
+            return@callbackFlow
+        }
+        val ownsPipe = outgoing !== request
+
+        try {
+            service.streamInference(outgoing, callback)
+        } catch (e: Exception) {
+            close(e)
+        } finally {
+            if (ownsPipe) {
+                try { outgoing.promptPipe?.close() } catch (_: Exception) {}
+            }
         }
 
         awaitClose {
             try {
-                service.cancelInference(request.requestId)
+                service.cancelInference(outgoing.requestId)
             } catch (_: Exception) {}
         }
     }
