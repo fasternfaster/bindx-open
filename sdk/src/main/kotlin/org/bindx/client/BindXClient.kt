@@ -143,6 +143,7 @@ class BindXClient private constructor(
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
             }
+            try { outgoing.frameMemory?.close() } catch (_: Exception) {}
         }
 
         awaitClose {
@@ -214,6 +215,7 @@ class BindXClient private constructor(
             }
         } finally {
             try { request.promptPipe?.close() } catch (_: Exception) {}
+            try { request.frameMemory?.close() } catch (_: Exception) {}
         }
     }
 
@@ -252,6 +254,7 @@ class BindXClient private constructor(
         val outgoing = try {
             TextPipeHelper.pipeIfNeeded(request)
         } catch (e: Exception) {
+            try { request.frameMemory?.close() } catch (_: Exception) {}
             close(e)
             return@callbackFlow
         }
@@ -265,6 +268,7 @@ class BindXClient private constructor(
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
             }
+            try { outgoing.frameMemory?.close() } catch (_: Exception) {}
         }
 
         awaitClose {
