@@ -9,6 +9,11 @@ interface IBindXService {
     int getServiceVersion();
     boolean hasCapability(String modality, String minTier);
     String getAvailableModelsJson(String modality);
+    
+    /**
+     * Stream inference. For payloads >800KB, request.promptPipe contains read fd
+     * with length-prefixed UTF-8 data. Daemon must read from fd, not prompt field.
+     */
     void streamInference(in InferenceRequest request, in IInferenceCallback callback);
     void cancelInference(String requestId);
 

@@ -17,6 +17,9 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
+import android.os.ParcelFileDescriptor
+import org.bindx.core.TextPipeHelper
+import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -140,6 +143,7 @@ class BindXClient private constructor(
 
     /**
      * Persist a client-side audit row on BindX (does not run inference).
+     * IPC-02: Now supports pipe for large STT audio base64 payloads
      */
     fun recordSpokeAudit(
         prompt: String,
@@ -153,13 +157,25 @@ class BindXClient private constructor(
         timestampMs: Long = 0L,
         systemPrompt: String? = null
     ) {
-        val request = InferenceRequest(
+        val baseRequest = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = sessionId,
             prompt = prompt,
             systemPrompt = systemPrompt,
             modality = modality
         )
+
+        val request = try {
+            if (TextPipeHelper.shouldUsePipe(prompt)) {
+                Log.i("BindXClient", "recordSpokeAudit large payload - using pipe: ${prompt.length} chars")
+                TextPipeHelper.createPipedRequestWithSystemPrompt(baseRequest)
+            } else {
+                baseRequest
+            }
+        } catch (e: Exception) {
+            baseRequest
+        }
+
         try {
             service.recordSpokeAudit(
                 request,
@@ -173,7 +189,7 @@ class BindXClient private constructor(
         } catch (e: Exception) {
             if (prompt.startsWith("data:audio", ignoreCase = true)) {
                 try {
-                    val slim = request.copy(prompt = "")
+                    val slim = request.copy(prompt = "", promptPipe = null)
                     service.recordSpokeAudit(
                         slim,
                         responseText,
@@ -184,11 +200,13 @@ class BindXClient private constructor(
                         timestampMs
                     )
                 } catch (retry: Exception) {
-                    android.util.Log.w("BindXClient", "recordSpokeAudit failed: ")
+                    Log.w("BindXClient", "recordSpokeAudit failed: ${retry.message}")
                 }
             } else {
-                android.util.Log.w("BindXClient", "recordSpokeAudit failed: ")
+                Log.w("BindXClient", "recordSpokeAudit failed: ${e.message}")
             }
+        } finally {
+            try { request.promptPipe?.close() } catch (_: Exception) {}
         }
     }
 

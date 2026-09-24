@@ -9,7 +9,7 @@ object BindXError {
     const val ERROR_OOM = 507
     const val ERROR_INTERNAL = 500
     const val ERROR_CANCELLED = 499
-
+    
     fun getMessage(code: Int): String = when (code) {
         ERROR_UNAUTHORIZED -> "Caller authentication failed or permission revoked."
         ERROR_FORBIDDEN -> "Access to the requested modality is disabled by user policy."
