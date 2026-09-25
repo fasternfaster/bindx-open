@@ -43,7 +43,10 @@ data class DiscoveredModel(
      * For [Modality.STT] only: "streaming" (Sherpa/Zipformer Lane 4) or "batch" (Whisper prompt(STT)).
      * Empty for non-STT models.
      */
-    val sttMode: String = ""
+    val sttMode: String = "",
+    val contextWindow: Int = 0,
+    val format: String = "",
+    val modalitiesCsv: String = ""
 )
 
 /**
@@ -468,7 +471,10 @@ class BindXClient private constructor(
                         tier = obj.getString("tier"),
                         sizeBytes = obj.optLong("sizeBytes", 0L),
                         isResident = obj.optBoolean("isResident", false),
-                        sttMode = obj.optString("sttMode", "")
+                        sttMode = obj.optString("sttMode", ""),
+                        contextWindow = obj.optInt("contextWindow", 0),
+                        format = obj.optString("format", ""),
+                        modalitiesCsv = obj.optString("modalitiesCsv", "")
                     )
                 )
             }
