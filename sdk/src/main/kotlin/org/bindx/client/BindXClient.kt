@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Discovered model metadata returned by BindX Model Binder daemon.
@@ -114,6 +115,7 @@ class BindXClient private constructor(
         }
         val ownsPipe = outgoing !== request
 
+        val isTerminal = AtomicBoolean(false)
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {}
 
@@ -122,10 +124,12 @@ class BindXClient private constructor(
             }
 
             override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
+                isTerminal.set(true)
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
+                isTerminal.set(true)
                 close(BindXException(errorCode, errorMessage))
             }
 
@@ -147,9 +151,11 @@ class BindXClient private constructor(
         }
 
         awaitClose {
-            try {
-                service.cancelInference(outgoing.requestId)
-            } catch (_: Exception) {}
+            if (!isTerminal.get()) {
+                try {
+                    service.cancelInference(outgoing.requestId)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -223,6 +229,7 @@ class BindXClient private constructor(
      * Advanced API: Stream full lifecycle events including routing, consent intents, tokens, and metrics.
      */
     fun streamEvents(request: InferenceRequest): Flow<InferenceEvent> = callbackFlow {
+        val isTerminal = AtomicBoolean(false)
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {
                 trySend(InferenceEvent.Routing(route))
@@ -233,11 +240,13 @@ class BindXClient private constructor(
             }
 
             override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
+                isTerminal.set(true)
                 trySend(InferenceEvent.Complete(finishReason, promptTokens, completionTokens))
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
+                isTerminal.set(true)
                 trySend(InferenceEvent.Error(errorCode, errorMessage))
                 close(BindXException(errorCode, errorMessage))
             }
@@ -272,9 +281,11 @@ class BindXClient private constructor(
         }
 
         awaitClose {
-            try {
-                service.cancelInference(outgoing.requestId)
-            } catch (_: Exception) {}
+            if (!isTerminal.get()) {
+                try {
+                    service.cancelInference(outgoing.requestId)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -300,16 +311,19 @@ class BindXClient private constructor(
             executionMode = ExecutionMode.INTERACTIVE
         )
 
+        val isTerminal = AtomicBoolean(false)
         val callback = object : IAudioStreamCallback.Stub() {
             override fun onPartialToken(token: String) {
                 trySend(token)
             }
 
             override fun onFinalTranscript(transcript: String) {
+                isTerminal.set(true)
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
+                isTerminal.set(true)
                 close(BindXException(errorCode, errorMessage))
             }
         }
@@ -340,9 +354,11 @@ class BindXClient private constructor(
 
         awaitClose {
             chunkJob.cancel()
-            try {
-                service.cancelInference(request.requestId)
-            } catch (_: Exception) {}
+            if (!isTerminal.get()) {
+                try {
+                    service.cancelInference(request.requestId)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -380,17 +396,20 @@ class BindXClient private constructor(
             executionMode = ExecutionMode.INTERACTIVE
         )
     ): Flow<AudioStreamEvent> = callbackFlow {
+        val isTerminal = AtomicBoolean(false)
         val callback = object : IAudioStreamCallback.Stub() {
             override fun onPartialToken(token: String) {
                 trySend(AudioStreamEvent.PartialToken(token))
             }
 
             override fun onFinalTranscript(transcript: String) {
+                isTerminal.set(true)
                 trySend(AudioStreamEvent.FinalTranscript(transcript))
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
+                isTerminal.set(true)
                 trySend(AudioStreamEvent.Error(errorCode, errorMessage))
                 close(BindXException(errorCode, errorMessage))
             }
@@ -422,9 +441,11 @@ class BindXClient private constructor(
 
         awaitClose {
             chunkJob.cancel()
-            try {
-                service.cancelInference(request.requestId)
-            } catch (_: Exception) {}
+            if (!isTerminal.get()) {
+                try {
+                    service.cancelInference(request.requestId)
+                } catch (_: Exception) {}
+            }
         }
     }
 

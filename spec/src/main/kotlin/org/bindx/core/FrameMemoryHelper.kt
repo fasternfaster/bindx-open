@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Lane 3 frame transport (`IPC-03`).
  * Pixels live in `SharedMemory` named `bindx_frame`, sealed `PROT_READ` before the parcel is sent.
  * The daemon maps that region read-only into a direct [ByteBuffer]. It does not copy the pixels
- * onto the Java heap. Image-tensor ingest is `ENG-12.3`.
+ * onto the Java heap. A text request with a resident projector reads that buffer in native code
+ * (`ENG-12.3`).
  *
  * JVM unit tests have no ashmem (`SharedMemory.create` is a stub, `SDK_INT` is 0). Those runs
  * keep a direct buffer next to a marker [SharedMemory], with the same header.
