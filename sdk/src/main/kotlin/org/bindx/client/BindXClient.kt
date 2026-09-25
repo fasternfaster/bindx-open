@@ -95,7 +95,8 @@ class BindXClient private constructor(
         temperature: Float = 0.7f,
         maxTokens: Int = 1024,
         preferredModelId: String? = null,
-        sessionId: String? = null
+        sessionId: String? = null,
+        applyChatTemplate: Boolean = true
     ): Flow<String> = callbackFlow {
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
@@ -108,7 +109,8 @@ class BindXClient private constructor(
             executionMode = ExecutionMode.INTERACTIVE,
             temperature = temperature,
             maxTokens = maxTokens,
-            allowCloudFallback = allowCloudFallback
+            allowCloudFallback = allowCloudFallback,
+            applyChatTemplate = applyChatTemplate
         )
         val outgoing = try {
             TextPipeHelper.pipeIfNeeded(request)

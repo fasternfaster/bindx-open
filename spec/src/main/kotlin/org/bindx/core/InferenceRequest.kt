@@ -27,5 +27,6 @@ data class InferenceRequest(
     val allowCloudFallback: Boolean = false,
     val sessionId: String? = null,
     val promptPipe: ParcelFileDescriptor? = null,
-    val frameMemory: SharedMemory? = null
+    val frameMemory: SharedMemory? = null,
+    val applyChatTemplate: Boolean = true
 ) : Parcelable
