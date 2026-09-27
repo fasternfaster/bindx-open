@@ -59,7 +59,7 @@ data class DiscoveredModel(
  * Provides lifecycle management, automatic cancellation handling on flow collection stop,
  * frictionless consent redirection, and Play Store installation discovery.
  */
-class BindXClient private constructor(
+class BindXClient(
     private val context: Context,
     private val service: IBindXService
 ) {
