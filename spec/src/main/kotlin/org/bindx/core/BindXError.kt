@@ -9,6 +9,8 @@ object BindXError {
     const val ERROR_OOM = 507
     const val ERROR_INTERNAL = 500
     const val ERROR_CANCELLED = 499
+    const val ERROR_PIPE_TRUNCATED = 508
+    const val ERROR_SERVICE_TERMINATED = 509
     
     fun getMessage(code: Int): String = when (code) {
         ERROR_UNAUTHORIZED -> "Caller authentication failed or permission revoked."
@@ -18,6 +20,8 @@ object BindXError {
         ERROR_QUOTA_EXCEEDED -> "Daily quota or rate limit exceeded for this application."
         ERROR_OOM -> "Device RAM pressure prevented model from being loaded."
         ERROR_CANCELLED -> "Inference was cancelled by caller or user action."
+        ERROR_PIPE_TRUNCATED -> "Inference pipe was truncated or token count mismatched."
+        ERROR_SERVICE_TERMINATED -> "Inference daemon terminated or disconnected."
         else -> "An unexpected BindX error occurred (code: $code)."
     }
 }

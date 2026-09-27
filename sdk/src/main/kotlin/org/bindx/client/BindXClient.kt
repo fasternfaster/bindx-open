@@ -17,14 +17,18 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
+import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
-import org.bindx.core.TextPipeHelper
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.bindx.core.TextPipeHelper
+import org.bindx.core.TokenFrame
+import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,6 +63,13 @@ class BindXClient private constructor(
     private val context: Context,
     private val service: IBindXService
 ) {
+
+    @Volatile
+    var isForeground: Boolean = true
+
+    fun setForegroundState(foreground: Boolean) {
+        isForeground = foreground
+    }
 
     val serviceVersion: Int
         get() = try {
@@ -124,13 +135,8 @@ class BindXClient private constructor(
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {}
 
-            override fun onToken(token: String) {
-                trySend(token)
-            }
-
             override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
-                isTerminal.set(true)
-                close()
+                // Secondary notification; pipe COMPLETE frame handles terminal state
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
@@ -144,10 +150,14 @@ class BindXClient private constructor(
             }
         }
 
-        try {
+        val pfd = try {
             service.streamInference(outgoing, callback)
+        } catch (e: DeadObjectException) {
+            close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during streamInference: ${e.message}"))
+            return@callbackFlow
         } catch (e: Exception) {
             close(e)
+            return@callbackFlow
         } finally {
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
@@ -155,7 +165,69 @@ class BindXClient private constructor(
             try { outgoing.frameMemory?.close() } catch (_: Exception) {}
         }
 
+        val readerJob = launch(Dispatchers.IO) {
+            var accumulatedTokens = 0
+            var receivedComplete = false
+            try {
+                TokenPipeHelper.openInputStream(pfd).use { inputStream ->
+                    while (true) {
+                        val frame = try {
+                            TokenPipeHelper.readNextFrame(inputStream)
+                        } catch (e: Exception) {
+                            throw BindXException(
+                                BindXError.ERROR_PIPE_TRUNCATED,
+                                "Pipe read error before completion: ${e.message}"
+                            )
+                        } ?: break
+
+                        when (frame) {
+                            is TokenFrame.Chunk -> {
+                                accumulatedTokens++
+                                trySend(frame.text)
+                            }
+                            is TokenFrame.Flush -> {
+                                // UI frame sync marker
+                            }
+                            is TokenFrame.Complete -> {
+                                receivedComplete = true
+                                if (accumulatedTokens != frame.completionTokens) {
+                                    throw BindXException(
+                                        BindXError.ERROR_PIPE_TRUNCATED,
+                                        "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
+                                    )
+                                }
+                                isTerminal.set(true)
+                                close()
+                                return@use
+                            }
+                            is TokenFrame.Error -> {
+                                isTerminal.set(true)
+                                close(BindXException(frame.errorCode, frame.errorMessage))
+                                return@use
+                            }
+                        }
+                    }
+                }
+                if (!receivedComplete && !isTerminal.get()) {
+                    throw BindXException(
+                        BindXError.ERROR_PIPE_TRUNCATED,
+                        "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
+                    )
+                }
+            } catch (e: DeadObjectException) {
+                isTerminal.set(true)
+                close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
+            } catch (e: Exception) {
+                isTerminal.set(true)
+                close(e)
+            } finally {
+                try { pfd.close() } catch (_: Exception) {}
+            }
+        }
+
         awaitClose {
+            readerJob.cancel()
+            TokenPipeHelper.closePipe(pfd)
             if (!isTerminal.get()) {
                 try {
                     service.cancelInference(outgoing.requestId)
@@ -240,14 +312,8 @@ class BindXClient private constructor(
                 trySend(InferenceEvent.Routing(route))
             }
 
-            override fun onToken(token: String) {
-                trySend(InferenceEvent.Token(token))
-            }
-
             override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
-                isTerminal.set(true)
-                trySend(InferenceEvent.Complete(finishReason, promptTokens, completionTokens))
-                close()
+                // Secondary notification; pipe COMPLETE frame handles terminal state
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
@@ -274,10 +340,14 @@ class BindXClient private constructor(
         }
         val ownsPipe = outgoing !== request
 
-        try {
+        val pfd = try {
             service.streamInference(outgoing, callback)
+        } catch (e: DeadObjectException) {
+            close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during streamInference: ${e.message}"))
+            return@callbackFlow
         } catch (e: Exception) {
             close(e)
+            return@callbackFlow
         } finally {
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
@@ -285,7 +355,72 @@ class BindXClient private constructor(
             try { outgoing.frameMemory?.close() } catch (_: Exception) {}
         }
 
+        val readerJob = launch(Dispatchers.IO) {
+            var accumulatedTokens = 0
+            var receivedComplete = false
+            try {
+                TokenPipeHelper.openInputStream(pfd).use { inputStream ->
+                    while (true) {
+                        val frame = try {
+                            TokenPipeHelper.readNextFrame(inputStream)
+                        } catch (e: Exception) {
+                            throw BindXException(
+                                BindXError.ERROR_PIPE_TRUNCATED,
+                                "Pipe read error before completion: ${e.message}"
+                            )
+                        } ?: break
+
+                        when (frame) {
+                            is TokenFrame.Chunk -> {
+                                accumulatedTokens++
+                                trySend(InferenceEvent.Token(frame.text))
+                            }
+                            is TokenFrame.Flush -> {
+                                // Frame boundary flush
+                            }
+                            is TokenFrame.Complete -> {
+                                receivedComplete = true
+                                if (accumulatedTokens != frame.completionTokens) {
+                                    throw BindXException(
+                                        BindXError.ERROR_PIPE_TRUNCATED,
+                                        "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
+                                    )
+                                }
+                                isTerminal.set(true)
+                                trySend(InferenceEvent.Complete(frame.finishReason, frame.promptTokens, frame.completionTokens))
+                                close()
+                                return@use
+                            }
+                            is TokenFrame.Error -> {
+                                isTerminal.set(true)
+                                trySend(InferenceEvent.Error(frame.errorCode, frame.errorMessage))
+                                close(BindXException(frame.errorCode, frame.errorMessage))
+                                return@use
+                            }
+                        }
+                    }
+                }
+                if (!receivedComplete && !isTerminal.get()) {
+                    throw BindXException(
+                        BindXError.ERROR_PIPE_TRUNCATED,
+                        "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
+                    )
+                }
+            } catch (e: DeadObjectException) {
+                isTerminal.set(true)
+                trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
+                close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
+            } catch (e: Exception) {
+                isTerminal.set(true)
+                close(e)
+            } finally {
+                try { pfd.close() } catch (_: Exception) {}
+            }
+        }
+
         awaitClose {
+            readerJob.cancel()
+            TokenPipeHelper.closePipe(pfd)
             if (!isTerminal.get()) {
                 try {
                     service.cancelInference(outgoing.requestId)

@@ -24,18 +24,22 @@ class BindXClientTest {
     private val mockService = mockk<IBindXService>(relaxed = true)
 
     @Test
-    fun testPromptReceivesTokensAndFinishesNormally() = runTest {
+    fun testPromptReceivesTokensViaPipeAndFinishesNormally() = runTest {
         val callbackSlot = slot<IInferenceCallback>()
         val requestSlot = slot<InferenceRequest>()
 
         every {
             mockService.streamInference(capture(requestSlot), capture(callbackSlot))
         } answers {
-            val cb = callbackSlot.captured
-            cb.onRoutingDecided("LOCAL_CPU")
-            cb.onToken("Hello")
-            cb.onToken(" world")
-            cb.onComplete("STOP", 2, 2)
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeChunk("Hello")
+                writer.writeChunk(" world")
+                writer.writeComplete("STOP".length, 2, 100L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
         }
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
@@ -50,13 +54,76 @@ class BindXClientTest {
     }
 
     @Test
-    fun testPromptPropagatesErrorCorrectly() = runTest {
+    fun testPromptDrainAssertionFailsOnCountMismatch() = runTest {
         val callbackSlot = slot<IInferenceCallback>()
 
         every {
             mockService.streamInference(any(), capture(callbackSlot))
         } answers {
-            callbackSlot.captured.onError(403, "Modality disabled")
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeChunk("Hello")
+                // Only 1 chunk written, but completionTokens says 5
+                writer.writeComplete(2, 5, 100L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        client.prompt("Hi").test {
+            assertEquals("Hello", awaitItem())
+            val err = awaitError()
+            assertTrue(err is BindXException)
+            assertEquals(org.bindx.core.BindXError.ERROR_PIPE_TRUNCATED, (err as BindXException).errorCode)
+        }
+    }
+
+    @Test
+    fun testPromptTruncatedPipeThrowsPrematureEof() = runTest {
+        every {
+            mockService.streamInference(any(), any())
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeChunk("Half response")
+                // Closes without writeComplete
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        client.prompt("Hi").test {
+            assertEquals("Half response", awaitItem())
+            val err = awaitError()
+            assertTrue(err is BindXException)
+            assertEquals(org.bindx.core.BindXError.ERROR_PIPE_TRUNCATED, (err as BindXException).errorCode)
+        }
+    }
+
+    @Test
+    fun testPromptPropagatesInBandError() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeError(403, "Modality disabled")
+                writer.close()
+            }.start()
+            pipe[0]
         }
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
@@ -71,12 +138,44 @@ class BindXClientTest {
     }
 
     @Test
+    fun testStreamEventsReceivesTokensAndTrailer() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                callbackSlot.captured.onRoutingDecided("LOCAL_NPU")
+                writer.writeChunk("Event token")
+                writer.writeComplete(5, 1, 42L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val req = InferenceRequest(requestId = "r1", prompt = "Hello")
+        client.streamEvents(req).test {
+            assertEquals(InferenceEvent.Routing("LOCAL_NPU"), awaitItem())
+            assertEquals(InferenceEvent.Token("Event token"), awaitItem())
+            assertEquals(InferenceEvent.Complete("STOP", 5, 1), awaitItem())
+            awaitComplete()
+        }
+    }
+
+    @Test
     fun testCancellationTriggersCancelInferenceOnService() = runTest {
         val requestSlot = slot<InferenceRequest>()
         every {
             mockService.streamInference(capture(requestSlot), any())
         } answers {
-            // keep running
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            pipe[0]
         }
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)

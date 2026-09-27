@@ -1,5 +1,6 @@
 package org.bindx.core;
 
+import android.os.ParcelFileDescriptor;
 import org.bindx.core.InferenceRequest;
 import org.bindx.core.IInferenceCallback;
 import org.bindx.core.AudioChunk;
@@ -13,8 +14,9 @@ interface IBindXService {
     /**
      * Stream inference. For payloads >800KB, request.promptPipe contains read fd
      * with length-prefixed UTF-8 data. Daemon must read from fd, not prompt field.
+     * Returns a ParcelFileDescriptor read-end for outbound token streaming (IPC-02.3).
      */
-    void streamInference(in InferenceRequest request, in IInferenceCallback callback);
+    ParcelFileDescriptor streamInference(in InferenceRequest request, in IInferenceCallback callback);
     void cancelInference(String requestId);
 
     /**
