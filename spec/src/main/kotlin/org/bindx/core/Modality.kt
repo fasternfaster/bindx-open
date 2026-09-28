@@ -1,4 +1,4 @@
-﻿package org.bindx.core
+package org.bindx.core
 
 object Modality {
     const val TEXT_LLM = "TEXT_LLM"
@@ -6,6 +6,7 @@ object Modality {
     const val TTS = "TTS"
     const val VISION = "VISION"
     const val TEXT_TO_IMAGE = "TEXT_TO_IMAGE"
+    const val IMAGE_DIFFUSION = TEXT_TO_IMAGE
     const val UNCLASSIFIED = "UNCLASSIFIED"
 
     val ALL = listOf(TEXT_LLM, STT, TTS, VISION, TEXT_TO_IMAGE)
