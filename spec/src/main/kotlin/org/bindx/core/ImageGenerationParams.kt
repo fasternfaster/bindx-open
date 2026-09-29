@@ -6,10 +6,20 @@ import kotlinx.parcelize.Parcelize
 /**
  * Nested image-generation / diffusion parameter bag on [InferenceRequest] (ENG-05.2.3).
  * Blank / 0 = unset (Hub prefs / defaults apply). QNN/binary path only for CFG.
+ *
+ * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt].
+ *
+ * **Future fields (SPEC_ENG ENG-05.2.3 — request flags before Model Tuning UI):**
+ * - `numOutputs` / `numSamples` — batch count (default 1; Hub may clamp)
+ * - `initImage` — content URI and/or bytes/Lane-3 pipe for img2img base
+ * - `strength` — img2img denoise in (0,1]; ignored without init image
+ * - `width` / `height` — requested resolution; AI Hub SD1.5 QNN is fixed 512×512 today (clamp+ack)
+ *
+ * Hub coerce for steps is 1–100 (`DIFFUSION_STEPS_MAX`); see SPEC_ENG steps-max decision.
  */
 @Parcelize
 data class ImageGenerationParams(
-    /** Denoising steps. 0 = unset. */
+    /** Denoising steps. 0 = unset. Hub coerces to 1–100 when set. */
     val steps: Int = 0,
     /** Classifier-free guidance scale. 0 = unset. (QNN path; ignore StableDiffusion native CFG.) */
     val cfgScale: Float = 0f,
