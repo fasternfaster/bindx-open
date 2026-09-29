@@ -15,12 +15,14 @@ class InferenceParamBagsTest {
         assertFalse(unset.hasCfgScale())
         assertFalse(unset.hasSeed())
         assertFalse(unset.hasNegativePrompt())
+        assertFalse(unset.hasInspectAllSteps())
 
-        val set = ImageGenerationParams(steps = 20, cfgScale = 7.5f, seed = 99L, negativePrompt = "blur")
+        val set = ImageGenerationParams(steps = 20, cfgScale = 7.5f, seed = 99L, negativePrompt = "blur", inspectAllSteps = true)
         assertTrue(set.hasSteps())
         assertTrue(set.hasCfgScale())
         assertTrue(set.hasSeed())
         assertTrue(set.hasNegativePrompt())
+        assertTrue(set.hasInspectAllSteps())
     }
 
     @Test

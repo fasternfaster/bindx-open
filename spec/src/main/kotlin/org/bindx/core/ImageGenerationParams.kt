@@ -7,7 +7,7 @@ import kotlinx.parcelize.Parcelize
  * Nested image-generation / diffusion parameter bag on [InferenceRequest] (ENG-05.2.3).
  * Blank / 0 = unset (Hub prefs / defaults apply). QNN/binary path only for CFG.
  *
- * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt].
+ * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt], [inspectAllSteps].
  *
  * **Future fields (SPEC_ENG ENG-05.2.3 — request flags before Model Tuning UI):**
  * - `numOutputs` / `numSamples` — batch count (default 1; Hub may clamp)
@@ -26,10 +26,17 @@ data class ImageGenerationParams(
     /** RNG seed. 0 = unset. */
     val seed: Long = 0L,
     /** Negative prompt. Null or blank = unset. */
-    val negativePrompt: String? = null
+    val negativePrompt: String? = null,
+    /**
+     * ENG-05.2.1: when true, emit a VAE-decoded preview (or latent dump metadata) for **every**
+     * denoising step for Inspector/debug. Default false for performance. OR'd with Hub
+     * Model Tuning "Inspect all steps" toggle when resolving.
+     */
+    val inspectAllSteps: Boolean = false
 ) : Parcelable {
     fun hasSteps(): Boolean = steps > 0
     fun hasCfgScale(): Boolean = cfgScale > 0f
     fun hasSeed(): Boolean = seed > 0L
     fun hasNegativePrompt(): Boolean = !negativePrompt.isNullOrBlank()
+    fun hasInspectAllSteps(): Boolean = inspectAllSteps
 }
