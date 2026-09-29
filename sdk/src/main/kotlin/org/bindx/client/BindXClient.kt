@@ -15,6 +15,9 @@ import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
+import org.bindx.core.TextGenerationParams
+import org.bindx.core.ImageGenerationParams
+import org.bindx.core.InferenceAck
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
 import android.os.DeadObjectException
@@ -107,8 +110,14 @@ class BindXClient(
         maxTokens: Int = 1024,
         preferredModelId: String? = null,
         sessionId: String? = null,
-        applyChatTemplate: Boolean = true
+        applyChatTemplate: Boolean = true,
+        textParams: TextGenerationParams? = null
     ): Flow<String> = callbackFlow {
+        val resolvedText = textParams ?: TextGenerationParams(
+            temperature = temperature,
+            maxTokens = maxTokens,
+            applyChatTemplate = applyChatTemplate
+        )
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = sessionId,
@@ -118,10 +127,8 @@ class BindXClient(
             minTier = minTier,
             preferredModelId = preferredModelId,
             executionMode = ExecutionMode.INTERACTIVE,
-            temperature = temperature,
-            maxTokens = maxTokens,
             allowCloudFallback = allowCloudFallback,
-            applyChatTemplate = applyChatTemplate
+            textParams = resolvedText
         )
         val outgoing = try {
             TextPipeHelper.pipeIfNeeded(request)
@@ -147,6 +154,10 @@ class BindXClient(
             override fun onConsentRequired(consentIntent: Intent) {
                 consentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(consentIntent)
+            }
+
+            override fun onParamsAcknowledged(ack: InferenceAck) {
+                // Token-only Flow; structured ack is available via streamEvents().
             }
         }
 
@@ -302,6 +313,43 @@ class BindXClient(
         }
     }
 
+
+    /**
+     * Convenience TEXT_TO_IMAGE helper (ENG-05.2.3). Builds [InferenceRequest] with [ImageGenerationParams].
+     * Blank/0 image fields are unset so Hub prefs may fill; Important! Hub lock may still override.
+     */
+    fun generateImage(
+        prompt: String,
+        steps: Int = 0,
+        cfgScale: Float = 0f,
+        seed: Long = 0L,
+        negativePrompt: String? = null,
+        preferredModelId: String? = null,
+        minTier: String = ModelTier.NANO,
+        sessionId: String? = null,
+        imageParams: ImageGenerationParams? = null,
+        allowCloudFallback: Boolean = false
+    ): Flow<InferenceEvent> {
+        val params = imageParams ?: ImageGenerationParams(
+            steps = steps,
+            cfgScale = cfgScale,
+            seed = seed,
+            negativePrompt = negativePrompt
+        )
+        val request = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            prompt = prompt,
+            modality = Modality.TEXT_TO_IMAGE,
+            preferredModelId = preferredModelId,
+            minTier = minTier,
+            executionMode = ExecutionMode.INTERACTIVE,
+            allowCloudFallback = allowCloudFallback,
+            imageParams = params
+        )
+        return streamEvents(request)
+    }
+
     /**
      * Advanced API: Stream full lifecycle events including routing, consent intents, tokens, and metrics.
      */
@@ -328,6 +376,10 @@ class BindXClient(
                     context.startActivity(consentIntent)
                 } catch (_: Exception) {}
                 trySend(InferenceEvent.ConsentRequired(consentIntent))
+            }
+
+            override fun onParamsAcknowledged(ack: InferenceAck) {
+                trySend(InferenceEvent.ParamsAcknowledged(ack))
             }
         }
 

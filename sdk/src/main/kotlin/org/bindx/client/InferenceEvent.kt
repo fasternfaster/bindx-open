@@ -1,6 +1,7 @@
 package org.bindx.client
 
 import android.content.Intent
+import org.bindx.core.InferenceAck
 
 enum class ClientOptimizationTier {
     FULLY_ACCELERATED,    // Tier 1: Hexagon HTP NPU
@@ -65,4 +66,10 @@ sealed class InferenceEvent {
 
     /** Inference failed with an error code and message. */
     data class Error(val code: Int, val message: String) : InferenceEvent()
+
+    /**
+     * Hub acknowledged that asked params/model differ from what will actually be used
+     * (clamp, Important! Hub lock, or model/tier substitution). ENG-05.2.3.
+     */
+    data class ParamsAcknowledged(val ack: InferenceAck) : InferenceEvent()
 }

@@ -6,12 +6,14 @@ import android.os.SharedMemory
 import kotlinx.parcelize.Parcelize
 
 /**
- * IPC request parcel across AIDL Binder.
+ * Thin IPC request envelope across AIDL Binder (ENG-05.2.3).
+ * Modality-specific knobs live in nested [textParams] / [imageParams] bags — not mega-optionals here.
  * For payloads >800KB, prompt is sent via promptPipe (ParcelFileDescriptor pipe)
  * instead of Binder parcel to avoid TransactionTooLargeException.
  * When promptPipe is non-null, prompt field is cleared and receiver must read from pipe.
- * Read fd is dup'd by Binder; writer closes write end after write, reader closes read end after read.
  * Camera frames ride on [frameMemory] (`SharedMemory`, `PROT_READ`), not in the parcel bytes.
+ *
+ * [allowCloudFallback] remains a placeholder; selective remote escalation is future work.
  */
 @Parcelize
 data class InferenceRequest(
@@ -22,11 +24,10 @@ data class InferenceRequest(
     val preferredModelId: String? = null,
     val minTier: String = ModelTier.NANO,
     val executionMode: String = ExecutionMode.INTERACTIVE,
-    val temperature: Float = 0.7f,
-    val maxTokens: Int = 1024,
     val allowCloudFallback: Boolean = false,
     val sessionId: String? = null,
     val promptPipe: ParcelFileDescriptor? = null,
     val frameMemory: SharedMemory? = null,
-    val applyChatTemplate: Boolean = true
+    val textParams: TextGenerationParams? = null,
+    val imageParams: ImageGenerationParams? = null
 ) : Parcelable
