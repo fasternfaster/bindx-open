@@ -439,7 +439,7 @@ class BindXClient(
                                     )
                                 }
                                 isTerminal.set(true)
-                                trySend(InferenceEvent.Complete(frame.finishReason, frame.promptTokens, frame.completionTokens))
+                                trySend(InferenceEvent.Complete(frame.finishReason, frame.promptTokens, frame.completionTokens, frame.durationMs))
                                 close()
                                 return@use
                             }

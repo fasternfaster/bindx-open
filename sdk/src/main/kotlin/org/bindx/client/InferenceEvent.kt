@@ -57,11 +57,14 @@ sealed class InferenceEvent {
     /** User consent required; provides the intent to display the ConsentActivity modal. */
     data class ConsentRequired(val consentIntent: Intent) : InferenceEvent()
 
-    /** Inference completed successfully. */
+    /** Inference completed successfully.
+     *  [durationMs] is Hub generation-only time (excludes model load). tok/s uses this.
+     */
     data class Complete(
         val finishReason: String,
         val promptTokens: Int,
-        val completionTokens: Int
+        val completionTokens: Int,
+        val durationMs: Long = 0L
     ) : InferenceEvent()
 
     /** Inference failed with an error code and message. */
