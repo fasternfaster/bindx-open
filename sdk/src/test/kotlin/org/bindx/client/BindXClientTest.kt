@@ -163,7 +163,7 @@ class BindXClientTest {
         client.streamEvents(req).test {
             assertEquals(InferenceEvent.Routing("LOCAL_NPU"), awaitItem())
             assertEquals(InferenceEvent.Token("Event token"), awaitItem())
-            assertEquals(InferenceEvent.Complete("STOP", 5, 1), awaitItem())
+            assertEquals(InferenceEvent.Complete("STOP", 5, 1, 42L), awaitItem())
             awaitComplete()
         }
     }
