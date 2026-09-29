@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>On-Device LLM State & Voxel Memory Visualizer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #04070d;
+      color: #e2e8f0;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .lab-grid {
+      background-image: 
+        radial-gradient(rgba(34, 211, 238, 0.08) 1px, transparent 1px),
+        linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 24px 24px, 96px 96px, 96px 96px;
+    }
+    .scanlines {
+      background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0),
+        rgba(255, 255, 255, 0) 50%,
+        rgba(0, 0, 0, 0.35) 50%,
+        rgba(0, 0, 0, 0.35)
+      );
+      background-size: 100% 4px;
+      pointer-events: none;
+    }
+    .glass-hud {
+      background: rgba(9, 13, 22, 0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+      box-shadow: 0 10px 35px -5px rgba(0, 0, 0, 0.8), inset 0 0 16px rgba(56, 189, 248, 0.03);
+    }
+    input[type=range] {
+      accent-color: #06b6d4;
+    }
+    input[type=color] {
+      -webkit-appearance: none;
+      border: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      cursor: pointer;
+      background: transparent;
+    }
+    input[type=color]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type=color]::-webkit-color-swatch {
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 4px;
+    }
+    .scrollbar-none::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2.5 sm:p-5 md:p-6 lab-grid select-none relative overflow-x-hidden">
+
+  <header class="w-full max-w-5xl flex flex-wrap items-center justify-between gap-3 py-2.5 px-4 border-b border-cyan-500/20 mb-3 glass-hud rounded-xl">
+    <div class="flex items-center space-x-3">
+      <div class="relative flex items-center justify-center">
+        <span id="state-ping" class="w-3 h-3 rounded-full bg-cyan-400 animate-ping absolute"></span>
+        <span id="state-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+      </div>
+      <div>
+        <div class="mono text-xs uppercase tracking-widest text-cyan-400 font-bold flex items-center gap-2">
+          ON-DEVICE LLM CORE // VRAM VOXEL RUNTIME
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-500/30">NPU/VRAM</span>
+        </div>
+      </div>
+    </div>
+    
+    <div class="mono text-[11px] text-slate-400 flex items-center space-x-3 sm:space-x-5 overflow-x-auto scrollbar-none">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500">RESIDENCE:</span>
+        <span id="metric-vram" class="text-cyan-300 font-semibold">11.2 / 16.0 GB</span>
+      </div>
+      <span class="text-slate-700">|</span>
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500">FABRIC:</span>
+        <span id="metric-bus" class="text-amber-400 font-semibold">284.1 GB/s</span>
+      </div>
+      <span class="text-slate-700">|</span>
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500">VOXELS:</span>
+        <span id="particle-counter" class="text-emerald-400 font-semibold">0</span>
+      </div>
+      <span class="text-slate-700">|</span>
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500">FPS:</span>
+        <span id="fps-counter" class="text-cyan-300 font-semibold">60</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="w-full max-w-5xl mb-3">
+    <div class="glass-hud p-1.5 rounded-xl border border-cyan-500/20 flex items-center gap-1 overflow-x-auto scrollbar-none">
+      <button data-state="IDLE" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        1. IDLE
+      </button>
+      <button data-state="LOADING_WEIGHTS" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        2. LOADING_WEIGHTS
+      </button>
+      <button data-state="COMPILING_SHADERS" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        3. COMPILING_SHADERS
+      </button>
+      <button data-state="WARMING_UP" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        4. WARMING_UP
+      </button>
+      <button data-state="GENERATING" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        5. GENERATING
+      </button>
+      <button data-state="UNLOADING" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200">
+        6. UNLOADING
+      </button>
+      <button data-state="SWAPPING" class="state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all bg-cyan-500 text-black border border-cyan-400 shadow-md">
+        7. SWAPPING
+      </button>
+    </div>
+  </div>
+
+  <main class="w-full max-w-5xl flex flex-col items-center justify-center relative my-auto">
+    <div class="relative p-2 rounded-2xl glass-hud w-full flex flex-col items-center border border-cyan-500/20 shadow-2xl">
+      <div class="absolute -top-1.5 -left-1.5 w-4 h-4 border-t-2 border-l-2 border-cyan-400 pointer-events-none"></div>
+      <div class="absolute -top-1.5 -right-1.5 w-4 h-4 border-t-2 border-r-2 border-cyan-400 pointer-events-none"></div>
+      <div class="absolute -bottom-1.5 -left-1.5 w-4 h-4 border-b-2 border-l-2 border-cyan-400 pointer-events-none"></div>
+      <div class="absolute -bottom-1.5 -right-1.5 w-4 h-4 border-b-2 border-r-2 border-cyan-400 pointer-events-none"></div>
+
+      <!-- State & Bounding Box Switcher Bar -->
+      <div class="w-full flex flex-wrap items-center justify-between px-3 sm:px-4 py-2 border-b border-cyan-500/10 mono text-xs text-slate-300 gap-2">
+        <div class="flex items-center gap-2">
+          <span id="status-mode-dot" class="inline-block w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+          <span id="status-mode-text" class="font-medium text-slate-200 uppercase">STATE: SWAPPING [SIDE-BY-SIDE]</span>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- Bounding Box Toggle -->
+          <div class="flex items-center gap-1.5 bg-slate-900/90 rounded border border-slate-700/80 px-2 py-0.5">
+            <span class="text-[10px] text-slate-400">BOUNDING BOX:</span>
+            <button id="toggleBoundingBoxBtn" class="text-[10px] px-2 py-0.5 rounded font-bold transition-all bg-cyan-950 text-cyan-300 border border-cyan-700/60">
+              ENABLED
+            </button>
+          </div>
+
+          <!-- Active Target Model selector for single-model states -->
+          <div id="model-target-selector" class="flex items-center gap-2 hidden">
+            <span class="text-[10px] text-slate-400 uppercase">MODALITY:</span>
+            <div class="flex items-center bg-slate-900/90 rounded border border-slate-700/80 p-0.5 text-[10px]">
+              <button id="selectModelImage" class="px-2 py-0.5 rounded font-bold transition-all bg-red-500/20 text-red-300 border border-red-500/40">IMAGE</button>
+              <button id="selectModelVision" class="px-2 py-0.5 rounded font-bold transition-all text-slate-400 hover:text-white">VISION</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canvas -->
+      <div class="relative w-full overflow-hidden rounded-xl bg-[#020408] flex items-center justify-center p-1 sm:p-2 border border-slate-900">
+        <canvas id="morphCanvas" class="w-full h-[320px] sm:h-[390px] md:h-[440px] block cursor-crosshair"></canvas>
+        <div class="scanlines absolute inset-0 rounded-xl pointer-events-none"></div>
+      </div>
+
+      <!-- State Description / Dynamic Scrubber -->
+      <div class="w-full px-3 sm:px-4 pt-2.5 pb-2">
+        <div class="flex items-center justify-between mono text-[11px] text-slate-400 mb-1">
+          <span id="state-description" class="text-cyan-300/90 font-medium truncate pr-2">
+            Inward Column Sweep: Disintegrates from inner edge and reconstructs symmetrically across the RAM bus corridor.
+          </span>
+          <span id="scrub-container-info" class="flex items-center gap-1.5 font-bold shrink-0">
+            <span class="text-slate-500">CYCLE:</span>
+            <span id="progress-percent" class="text-cyan-400">0%</span>
+          </span>
+        </div>
+        <input 
+          id="scrubber" 
+          type="range" 
+          min="0" 
+          max="1" 
+          step="0.001" 
+          value="0" 
+          class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer focus:outline-none"
+        >
+      </div>
+    </div>
+  </main>
+
+  <footer class="w-full max-w-5xl mt-3">
+    <div class="glass-hud p-3.5 sm:p-4 rounded-2xl flex flex-col gap-3.5 text-xs mono">
+      
+      <!-- Primary Action Buttons & Swapping View Mode -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div class="flex flex-wrap items-center gap-2">
+          <button 
+            id="playBtn" 
+            class="px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-semibold transition-all flex items-center gap-2 active:scale-95 shadow-[0_0_10px_rgba(6,182,212,0.15)]">
+            <span id="playIcon">⏸ PAUSE</span>
+          </button>
+          
+          <button 
+            id="reverseBtn" 
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-all active:scale-95">
+            🔄 REVERSE
+          </button>
+
+          <button 
+            id="restartBtn" 
+            class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-all">
+            ⏮ RESET
+          </button>
+
+          <button 
+            id="reseedBtn" 
+            class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-all">
+            🎲 RE-SEED
+          </button>
+        </div>
+
+        <!-- Containment Layout Selector (Active during SWAPPING) -->
+        <div id="swapping-layout-control" class="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-800 text-[11px]">
+          <button 
+            id="modeSideBySide" 
+            class="px-3 py-1 rounded-md font-semibold transition-all bg-cyan-500 text-black shadow">
+            SIDE-BY-SIDE STREAM
+          </button>
+          <button 
+            id="modeInPlace" 
+            class="px-3 py-1 rounded-md text-slate-400 hover:text-white transition-all font-medium">
+            TIGHT BOX (IN-PLACE)
+          </button>
+        </div>
+      </div>
+
+      <!-- DYNAMIC CONTEXTUAL STATE CONTROLS -->
+      <div id="contextual-controls" class="pb-3 border-b border-slate-800 flex flex-col gap-2">
+        
+        <!-- Generating Circular Spinner Controls -->
+        <div id="generating-spinner-controls" class="hidden flex flex-col gap-2.5 bg-slate-900/70 p-3 rounded-lg border border-emerald-500/20">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-emerald-300 font-bold text-[11px] flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              CIRCULAR ORBITAL VOXEL STREAM
+            </span>
+            <div class="flex items-center gap-2 text-[10px]">
+              <span class="text-slate-400">ORBIT DIRECTION:</span>
+              <button id="spinnerDirBtn" class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 font-mono">
+                CLOCKWISE ↻
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div class="flex flex-col gap-1 bg-slate-950/60 p-2 rounded border border-slate-800">
+              <div class="flex justify-between text-[10px] text-slate-300">
+                <span>ORBIT RADIUS</span>
+                <span id="spinnerRadiusVal" class="text-emerald-400 font-bold">115%</span>
+              </div>
+              <input id="spinnerRadiusSlider" type="range" min="80" max="180" step="5" value="115" class="w-full h-1 bg-slate-800 rounded">
+            </div>
+
+            <div class="flex flex-col gap-1 bg-slate-950/60 p-2 rounded border border-slate-800">
+              <div class="flex justify-between text-[10px] text-slate-300">
+                <span>TAIL LENGTH (ARC)</span>
+                <span id="spinnerTailVal" class="text-emerald-400 font-bold">220°</span>
+              </div>
+              <input id="spinnerTailSlider" type="range" min="45" max="340" step="5" value="220" class="w-full h-1 bg-slate-800 rounded">
+            </div>
+
+            <div class="flex flex-col gap-1 bg-slate-950/60 p-2 rounded border border-slate-800">
+              <div class="flex justify-between text-[10px] text-slate-300">
+                <span>STROKE / DISPERSION WIDTH</span>
+                <span id="spinnerStrokeVal" class="text-emerald-400 font-bold">14px</span>
+              </div>
+              <input id="spinnerStrokeSlider" type="range" min="4" max="36" step="2" value="14" class="w-full h-1 bg-slate-800 rounded">
+            </div>
+          </div>
+        </div>
+
+        <!-- Target Preview Scale (for Compiling Shaders) -->
+        <div id="icon-scale-controls" class="hidden flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 p-2.5 rounded-lg border border-amber-500/20">
+          <div class="flex items-center gap-2">
+            <span class="text-amber-300 font-bold text-[11px]">DEVICE PREVIEW SCALE:</span>
+            <div class="flex items-center gap-1 bg-slate-950 p-0.5 rounded border border-slate-800 text-[10px]">
+              <button data-scale="default" class="scale-btn px-2.5 py-1 rounded bg-amber-500 text-black font-semibold">DEFAULT</button>
+              <button data-scale="160" class="scale-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">160px</button>
+              <button data-scale="96" class="scale-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">96px</button>
+              <button data-scale="48" class="scale-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">48px</button>
+              <button data-scale="24" class="scale-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">24px (NATIVE)</button>
+            </div>
+          </div>
+          <button id="quickLowResBtn" class="px-2.5 py-1 rounded bg-amber-950 text-amber-300 border border-amber-500/40 text-[10px] font-semibold hover:bg-amber-900/50">
+            FORCE 20x20 LOW-RES
+          </button>
+        </div>
+
+        <!-- Laser Line Controls for WARMING_UP -->
+        <div id="warming-laser-controls" class="hidden flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 p-2.5 rounded-lg border border-pink-500/20">
+          <div class="flex items-center gap-3">
+            <span class="text-pink-300 font-bold text-[11px]">LASER SWEEP LINE COLOR:</span>
+            <div class="flex items-center gap-2">
+              <input id="laserColorPicker" type="color" value="#FFFFFF">
+              <span id="laserHexLabel" class="text-[11px] text-slate-300 font-mono">#FFFFFF</span>
+            </div>
+            <div class="flex items-center gap-1 ml-2">
+              <button id="laserMatchModelBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700">MATCH MODALITY</button>
+              <button id="laserWhiteBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700">PURE WHITE</button>
+              <button id="laserRedBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700">BRIGHT RED</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Disintegration Strategy / Sequence Modes (for SWAPPING) -->
+      <div id="disintegration-mode-section" class="flex flex-col gap-1.5 pb-3 border-b border-slate-800">
+        <span class="text-slate-400 font-bold tracking-wider text-[11px] flex items-center gap-2">
+          <span>RASTER SWAP DISINTEGRATION ALGORITHM:</span>
+          <span class="text-slate-500 font-normal text-[10px]">(Applies to SWAPPING transition)</span>
+        </span>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button 
+            id="disModeColumn" 
+            class="p-2 rounded-lg border border-cyan-500/60 bg-cyan-950/40 text-cyan-300 text-left transition-all font-medium flex flex-col gap-0.5">
+            <span class="font-bold flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+              INWARD COLUMN SWEEP
+            </span>
+            <span class="text-[10px] text-cyan-200/70">Sweeps from inner closest edge; pixels transit cleanly without overlapping icon</span>
+          </button>
+
+          <button 
+            id="disModeRandom" 
+            class="p-2 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200 text-left transition-all font-medium flex flex-col gap-0.5">
+            <span class="font-bold flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+              RANDOM UNIFORM DISSOLVE
+            </span>
+            <span class="text-[10px] text-slate-500">Voxel shuffle keeps silhouette recognizable longer</span>
+          </button>
+
+          <button 
+            id="disModeAll" 
+            class="p-2 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200 text-left transition-all font-medium flex flex-col gap-0.5">
+            <span class="font-bold flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+              ALL AT ONCE (ORGANIC)
+            </span>
+            <span class="text-[10px] text-slate-500">Simultaneous stochastic explosion across full grid</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sliders: Cycle Speed, Chaos, Grid Resolution -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div class="flex justify-between text-slate-300">
+            <span class="font-medium">CYCLE DURATION</span>
+            <span id="speedVal" class="text-cyan-400 font-bold">2.5s</span>
+          </div>
+          <input id="speedSlider" type="range" min="0.8" max="8.0" step="0.2" value="2.5" class="w-full h-1.5 bg-slate-800 rounded">
+          <div class="flex justify-between text-[10px] text-slate-500">
+            <span>Fast (0.8s)</span>
+            <span>Speed</span>
+            <span>Slow (8.0s)</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div class="flex justify-between text-slate-300">
+            <span class="font-medium">CHAOS & DISPERSION</span>
+            <span id="chaosVal" class="text-cyan-400 font-bold">1.2x</span>
+          </div>
+          <input id="chaosSlider" type="range" min="0.1" max="3.0" step="0.1" value="1.2" class="w-full h-1.5 bg-slate-800 rounded">
+          <div class="flex justify-between text-[10px] text-slate-500">
+            <span>Focused</span>
+            <span>Entropy</span>
+            <span>Turbulent</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div class="flex justify-between text-slate-300">
+            <span class="font-medium">VOXEL RESOLUTION</span>
+            <span id="resVal" class="text-cyan-400 font-bold">48x48</span>
+          </div>
+          <input id="resSlider" type="range" min="16" max="64" step="4" value="48" class="w-full h-1.5 bg-slate-800 rounded">
+          <div class="flex justify-between text-[10px] text-slate-500">
+            <span>16x16</span>
+            <span>Grid scale</span>
+            <span>64x64 (Micro-voxel)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color Pickers & Particle Shaders -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-0.5">
+        <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div>
+            <div class="font-medium text-slate-300">IMAGE COLOR</div>
+            <div class="text-[10px] text-slate-500">Diffusion Modality</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="srcHexLabel" class="text-[11px] text-slate-400 font-mono">#FF6B6B</span>
+            <input id="srcColorPicker" type="color" value="#FF6B6B">
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div>
+            <div class="font-medium text-slate-300">VISION COLOR</div>
+            <div class="text-[10px] text-slate-500">Vision Perception</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="tgtHexLabel" class="text-[11px] text-slate-400 font-mono">#9775FA</span>
+            <input id="tgtColorPicker" type="color" value="#9775FA">
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div class="flex justify-between items-center mb-1">
+            <span class="font-medium text-slate-300">FLIGHT COLOR</span>
+            <span id="flightModeLabel" class="text-[10px] text-cyan-400">INTERPOLATE</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button 
+              id="flightModeMorphBtn" 
+              class="flex-1 py-1 text-[10px] rounded bg-cyan-950 text-cyan-300 border border-cyan-700/60 font-medium">
+              SMOOTH MORPH
+            </button>
+            <button 
+              id="flightModeStaticBtn" 
+              class="flex-1 py-1 text-[10px] rounded bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700 font-medium">
+              STATIC TINT
+            </button>
+            <input id="flightStaticPicker" type="color" value="#22D3EE" class="hidden">
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+          <div>
+            <div class="font-medium text-slate-300">PHOTON TRAILS</div>
+            <div id="trailStatusText" class="text-[10px] text-cyan-400">ACTIVE BLOOM</div>
+          </div>
+          <button 
+            id="trailToggleBtn" 
+            class="px-3 py-1.5 rounded bg-cyan-950/70 border border-cyan-800/80 text-cyan-300 font-semibold text-[11px] hover:bg-cyan-900/60 transition">
+            TOGGLE
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </footer>
+
+  <script>
+    // Exact IBM Carbon vector pathData strings
+    const PATH_IMAGE = "M21,19V5c0,-1.1,-0.9,-2,-2,-2H5c-1.1,0,-2,0.9,-2,2v14c0,1.1,0.9,2,2,2h14c1.1,0,2,-0.9,2,-2z M8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z";
+    const PATH_VISION = "M12,4.5C7,4.5,2.73,7.61,1,12c1.73,4.39,6,7.5,11,7.5s9.27,-3.11,11,-7.5C21.27,7.61,17,4.5,12,4.5z M12,17c-2.76,0,-5,-2.24,-5,-5s2.24,-5,5,-5s5,2.24,5,5S14.76,17,12,17z M12,9c-1.66,0,-3,1.34,-3,3s1.34,3,3,3s3,-1.34,3,-3S13.66,9,12,9z";
+
+    // Application state
+    const state = {
+      lifecycle: 'SWAPPING',
+      activeSingleModel: 'IMAGE', // 'IMAGE' | 'VISION'
+      showBoundingBox: true,
+      mode: 'side-by-side',        // 'side-by-side' | 'in-place' (swapping only)
+      disintegrationMode: 'column',// 'column' | 'random' | 'all'
+      previewScale: 'default',
+      isPlaying: true,
+      progress: 0,
+      direction: 1,
+      duration: 2.5,
+      chaos: 1.2,
+      gridSize: 48,
+      trails: true,
+
+      // Circular Orbital Spinner (GENERATING)
+      spinnerRadiusPct: 115,
+      spinnerTailDeg: 220,
+      spinnerStrokeWidth: 14,
+      spinnerDir: 1,
+      
+      // Colors
+      srcColorHex: '#FF6B6B',      // default light red (Image)
+      tgtColorHex: '#9775FA',      // default purple (Vision)
+      laserColorHex: '#FFFFFF',    // sliding line color for WARMING_UP
+      flightColorMode: 'morph',     // 'morph' | 'static'
+      flightStaticHex: '#22D3EE',
+      srcRgb: { r: 255, g: 107, b: 107 },
+      tgtRgb: { r: 151, g: 117, b: 250 },
+      laserRgb: { r: 255, g: 255, b: 255 },
+      flightRgb: { r: 34, g: 211, b: 238 },
+
+      sourcePixels: [],
+      targetPixels: [],
+      particles: [],
+      lastTime: performance.now(),
+      fps: 60,
+      frameCount: 0,
+      fpsTimer: performance.now()
+    };
+
+    const STATE_INFO = {
+      IDLE: {
+        vram: "3.2 / 16.0 GB",
+        bus: "0.0 GB/s",
+        desc: "IDLE: Model resident in VRAM. Completely static grid with zero flicker or power draw.",
+        color: "#64748b"
+      },
+      LOADING_WEIGHTS: {
+        vram: "7.8 / 16.0 GB",
+        bus: "248.5 GB/s",
+        desc: "LOADING_WEIGHTS: Inward sweep reconstruction. Particles arrive along exact swapping trajectory inside frame.",
+        color: "#06b6d4"
+      },
+      COMPILING_SHADERS: {
+        vram: "8.4 / 16.0 GB",
+        bus: "112.0 GB/s",
+        desc: "COMPILING_SHADERS: JIT kernel synthesis. High entropy chromatic flicker on stationary grid with glowing core.",
+        color: "#f59e0b"
+      },
+      WARMING_UP: {
+        vram: "8.4 / 16.0 GB",
+        bus: "186.2 GB/s",
+        desc: "WARMING_UP: Cache pre-heating. Horizontal laser line sweeps across the matrix.",
+        color: "#ec4899"
+      },
+      GENERATING: {
+        vram: "9.6 / 16.0 GB",
+        bus: "320.8 GB/s",
+        desc: "GENERATING: Active inference. Circular orbital voxel stream with tapered head and tail.",
+        color: "#10b981"
+      },
+      UNLOADING: {
+        vram: "1.4 / 16.0 GB",
+        bus: "94.0 GB/s",
+        desc: "UNLOADING: Inward sweep disintegration. Columns dissolve from inner edge along swapping physics inside frame.",
+        color: "#ef4444"
+      },
+      SWAPPING: {
+        vram: "11.2 / 16.0 GB",
+        bus: "284.1 GB/s",
+        desc: "SWAPPING: Inward column sweep. Left disintegrates from inner edge, streaming across bus to reconstruct target.",
+        color: "#22d3ee"
+      }
+    };
+
+    const canvas = document.getElementById('morphCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    // UI element bindings
+    const scrubber = document.getElementById('scrubber');
+    const playBtn = document.getElementById('playBtn');
+    const playIcon = document.getElementById('playIcon');
+    const reverseBtn = document.getElementById('reverseBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const reseedBtn = document.getElementById('reseedBtn');
+    const toggleBoundingBoxBtn = document.getElementById('toggleBoundingBoxBtn');
+    
+    const modeSideBySide = document.getElementById('modeSideBySide');
+    const modeInPlace = document.getElementById('modeInPlace');
+    const swappingLayoutControl = document.getElementById('swapping-layout-control');
+    const disintegrationSection = document.getElementById('disintegration-mode-section');
+
+    const disModeColumn = document.getElementById('disModeColumn');
+    const disModeRandom = document.getElementById('disModeRandom');
+    const disModeAll = document.getElementById('disModeAll');
+
+    const speedSlider = document.getElementById('speedSlider');
+    const speedVal = document.getElementById('speedVal');
+    const chaosSlider = document.getElementById('chaosSlider');
+    const chaosVal = document.getElementById('chaosVal');
+    const resSlider = document.getElementById('resSlider');
+    const resVal = document.getElementById('resVal');
+
+    const srcColorPicker = document.getElementById('srcColorPicker');
+    const srcHexLabel = document.getElementById('srcHexLabel');
+    const tgtColorPicker = document.getElementById('tgtColorPicker');
+    const tgtHexLabel = document.getElementById('tgtHexLabel');
+
+    const flightModeMorphBtn = document.getElementById('flightModeMorphBtn');
+    const flightModeStaticBtn = document.getElementById('flightModeStaticBtn');
+    const flightStaticPicker = document.getElementById('flightStaticPicker');
+    const flightModeLabel = document.getElementById('flightModeLabel');
+
+    const trailToggleBtn = document.getElementById('trailToggleBtn');
+    const trailStatusText = document.getElementById('trailStatusText');
+
+    const progressPercent = document.getElementById('progress-percent');
+    const particleCounter = document.getElementById('particle-counter');
+    const fpsCounter = document.getElementById('fps-counter');
+    const statusModeText = document.getElementById('status-mode-text');
+    const statusModeDot = document.getElementById('status-mode-dot');
+    const stateDescription = document.getElementById('state-description');
+
+    const metricVram = document.getElementById('metric-vram');
+    const metricBus = document.getElementById('metric-bus');
+    const stateDot = document.getElementById('state-dot');
+    const statePing = document.getElementById('state-ping');
+
+    const selectModelImage = document.getElementById('selectModelImage');
+    const selectModelVision = document.getElementById('selectModelVision');
+    const modelTargetSelector = document.getElementById('model-target-selector');
+
+    const iconScaleControls = document.getElementById('icon-scale-controls');
+    const warmingLaserControls = document.getElementById('warming-laser-controls');
+    const generatingSpinnerControls = document.getElementById('generating-spinner-controls');
+    const laserColorPicker = document.getElementById('laserColorPicker');
+    const laserHexLabel = document.getElementById('laserHexLabel');
+    const laserMatchModelBtn = document.getElementById('laserMatchModelBtn');
+    const laserWhiteBtn = document.getElementById('laserWhiteBtn');
+    const laserRedBtn = document.getElementById('laserRedBtn');
+    const quickLowResBtn = document.getElementById('quickLowResBtn');
+
+    const spinnerRadiusSlider = document.getElementById('spinnerRadiusSlider');
+    const spinnerRadiusVal = document.getElementById('spinnerRadiusVal');
+    const spinnerTailSlider = document.getElementById('spinnerTailSlider');
+    const spinnerTailVal = document.getElementById('spinnerTailVal');
+    const spinnerStrokeSlider = document.getElementById('spinnerStrokeSlider');
+    const spinnerStrokeVal = document.getElementById('spinnerStrokeVal');
+    const spinnerDirBtn = document.getElementById('spinnerDirBtn');
+
+    // Utility functions
+    function hexToRgb(hex) {
+      let c = hex.replace('#', '');
+      if (c.length === 3) c = c.split('').map(x => x + x).join('');
+      const num = parseInt(c, 16);
+      return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+    }
+
+    function lerpColor(c1, c2, t) {
+      const r = Math.round(c1.r + (c2.r - c1.r) * t);
+      const g = Math.round(c1.g + (c2.g - c1.g) * t);
+      const b = Math.round(c1.b + (c2.b - c1.b) * t);
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function rasterizePath(pathString, resolution) {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = resolution;
+      offscreen.height = resolution;
+      const offCtx = offscreen.getContext('2d', { willReadFrequently: true });
+
+      offCtx.clearRect(0, 0, resolution, resolution);
+      offCtx.fillStyle = '#ffffff';
+
+      const scale = resolution / 24;
+      offCtx.save();
+      offCtx.scale(scale, scale);
+      const p2d = new Path2D(pathString);
+      offCtx.fill(p2d, 'evenodd');
+      offCtx.restore();
+
+      const imgData = offCtx.getImageData(0, 0, resolution, resolution).data;
+      const pixels = [];
+
+      for (let y = 0; y < resolution; y++) {
+        for (let x = 0; x < resolution; x++) {
+          const idx = (y * resolution + x) * 4;
+          const alpha = imgData[idx + 3];
+          if (alpha > 75) {
+            pixels.push({
+              gx: x,
+              gy: y,
+              nx: (x + 0.5) / resolution,
+              ny: (y + 0.5) / resolution,
+              alpha: alpha / 255
+            });
+          }
+        }
+      }
+      return pixels;
+    }
+
+    function buildParticleSystem() {
+      state.sourcePixels = rasterizePath(PATH_IMAGE, state.gridSize);
+      state.targetPixels = rasterizePath(PATH_VISION, state.gridSize);
+
+      const count = Math.max(state.sourcePixels.length, state.targetPixels.length);
+      const particles = [];
+
+      const randomOrderSrc = Array.from({ length: state.sourcePixels.length }, (_, i) => i);
+      const randomOrderTgt = Array.from({ length: state.targetPixels.length }, (_, i) => i);
+      for (let i = randomOrderSrc.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [randomOrderSrc[i], randomOrderSrc[j]] = [randomOrderSrc[j], randomOrderSrc[i]];
+      }
+      for (let i = randomOrderTgt.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [randomOrderTgt[i], randomOrderTgt[j]] = [randomOrderTgt[j], randomOrderTgt[i]];
+      }
+
+      for (let i = 0; i < count; i++) {
+        const src = state.sourcePixels[i % state.sourcePixels.length];
+        const tgt = state.targetPixels[i % state.targetPixels.length];
+
+        let departDelay = 0;
+        let arriveDelay = 0;
+
+        // Inward Column Sweep: Left icon peels from its rightmost (inner) edge first.
+        // Target icon fills starting from its leftmost (inner) edge.
+        if (state.disintegrationMode === 'column') {
+          const srcInnerProximity = src.nx; // 1 at inner edge, 0 at outer edge
+          departDelay = (1.0 - srcInnerProximity) * 0.55 + (Math.random() * 0.08);
+
+          const tgtInnerProximity = 1.0 - tgt.nx; // 1 at inner edge, 0 at outer edge
+          arriveDelay = (1.0 - tgtInnerProximity) * 0.55 + (Math.random() * 0.08);
+        } else if (state.disintegrationMode === 'random') {
+          const srcRank = randomOrderSrc[i % randomOrderSrc.length] / state.sourcePixels.length;
+          const tgtRank = randomOrderTgt[i % randomOrderTgt.length] / state.targetPixels.length;
+          departDelay = srcRank * 0.65;
+          arriveDelay = (1.0 - tgtRank) * 0.65;
+        } else {
+          const centerDist = Math.hypot(src.nx - 0.5, src.ny - 0.5);
+          departDelay = centerDist * 0.4 + Math.random() * 0.25;
+          arriveDelay = Math.random() * 0.45;
+        }
+
+        departDelay = Math.max(0, Math.min(0.68, departDelay));
+        arriveDelay = Math.max(0, Math.min(0.68, arriveDelay));
+
+        const seedAngle = (i * 137.5 * Math.PI) / 180;
+        const spreadRadius = (0.3 + Math.random() * 0.7) * 130 * state.chaos;
+        const arcDirection = (i % 2 === 0 ? 1 : -1) * (0.4 + Math.random() * 0.6);
+
+        particles.push({
+          id: i,
+          srcNx: src.nx,
+          srcNy: src.ny,
+          tgtNx: tgt.nx,
+          tgtNy: tgt.ny,
+          srcGx: src.gx,
+          srcGy: src.gy,
+          tgtGx: tgt.gx,
+          tgtGy: tgt.gy,
+          departDelay,
+          arriveDelay,
+          chaosVx: Math.cos(seedAngle) * spreadRadius * 0.7,
+          chaosVy: (Math.sin(seedAngle) - 0.3) * spreadRadius * 1.2,
+          arcHeight: arcDirection * (40 + Math.random() * 80) * state.chaos,
+          curlFreq: 2 + Math.random() * 3,
+          curlPhase: Math.random() * Math.PI * 2
+        });
+      }
+
+      state.particles = particles;
+      particleCounter.textContent = `${particles.length}`;
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    function render(now) {
+      const delta = (now - state.lastTime) / 1000;
+      state.lastTime = now;
+
+      // Realtime FPS
+      state.frameCount++;
+      if (now - state.fpsTimer >= 500) {
+        state.fps = Math.round((state.frameCount * 1000) / (now - state.fpsTimer));
+        fpsCounter.textContent = state.fps;
+        state.frameCount = 0;
+        state.fpsTimer = now;
+      }
+
+      // Progress animation
+      if (state.isPlaying) {
+        if (state.lifecycle === 'IDLE') {
+          state.progress = 0;
+        } else if (state.lifecycle === 'SWAPPING') {
+          state.progress += (delta / state.duration) * state.direction;
+          if (state.progress >= 1) {
+            state.progress = 1;
+            state.direction = -1;
+          } else if (state.progress <= 0) {
+            state.progress = 0;
+            state.direction = 1;
+          }
+        } else {
+          state.progress = (state.progress + (delta / state.duration)) % 1;
+        }
+        scrubber.value = state.progress;
+      }
+
+      const pct = Math.round(state.progress * 100);
+      progressPercent.textContent = `${pct}%`;
+
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+
+      // Background clearing with trail bloom
+      if (state.trails && state.lifecycle !== 'IDLE') {
+        ctx.fillStyle = 'rgba(2, 4, 8, 0.32)';
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        ctx.fillStyle = '#020408';
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Box Geometry
+      const minDim = Math.min(width, height);
+      let iconSize = Math.min(minDim * 0.65, 250);
+
+      if (state.previewScale !== 'default') {
+        const customSize = parseInt(state.previewScale, 10);
+        iconSize = Math.min(customSize, minDim * 0.9);
+      }
+
+      const cx = width / 2;
+      const cy = height / 2;
+      const singleBox = { x: cx - iconSize / 2, y: cy - iconSize / 2, size: iconSize };
+
+      let srcBox, tgtBox;
+      const spacing = Math.min(width * 0.46, 440);
+      const sideSize = Math.min(iconSize * 0.85, width * 0.36);
+
+      if (state.mode === 'in-place' && state.lifecycle === 'SWAPPING') {
+        srcBox = singleBox;
+        tgtBox = singleBox;
+      } else {
+        srcBox = { x: cx - spacing / 2 - sideSize / 2, y: cy - sideSize / 2, size: sideSize };
+        tgtBox = { x: cx + spacing / 2 - sideSize / 2, y: cy - sideSize / 2, size: sideSize };
+      }
+
+      // Draw bounding box & reticles if enabled
+      if (state.showBoundingBox) {
+        drawCyberBrackets(srcBox, tgtBox, singleBox);
+      }
+
+      // Render the active lifecycle model state
+      renderLifecycleState(singleBox, srcBox, tgtBox, now);
+
+      requestAnimationFrame(render);
+    }
+
+    function renderLifecycleState(singleBox, srcBox, tgtBox, now) {
+      const isImage = state.activeSingleModel === 'IMAGE';
+      const activePixels = isImage ? state.sourcePixels : state.targetPixels;
+      const baseColor = isImage ? state.srcColorHex : state.tgtColorHex;
+      const baseRgb = isImage ? state.srcRgb : state.tgtRgb;
+      const pixelSize = Math.max((singleBox.size / state.gridSize) * 0.94, 1.2);
+      const t = state.progress;
+
+      switch(state.lifecycle) {
+        
+        // -------------------------------------------------------------
+        // 1. IDLE: Completely static steady pixels, zero pulse or jitter
+        // -------------------------------------------------------------
+        case 'IDLE': {
+          for (let i = 0; i < activePixels.length; i++) {
+            const p = activePixels[i];
+            const x = singleBox.x + p.nx * singleBox.size;
+            const y = singleBox.y + p.ny * singleBox.size;
+
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(Math.round(x - pixelSize/2), Math.round(y - pixelSize/2), pixelSize, pixelSize);
+          }
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 2. LOADING_WEIGHTS: Exact Swapping Receiver with Strict In-Frame Clipping!
+        // Invisible emitter streams pixels in; only receiver frame is drawn.
+        // -------------------------------------------------------------
+        case 'LOADING_WEIGHTS': {
+          // Strict frame clipping: Particles strictly confined inside target boundary
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(singleBox.x, singleBox.y, singleBox.size, singleBox.size);
+          ctx.clip();
+
+          // Compute matching virtual sender box so trajectory is identical to SWAPPING
+          const spacing = Math.min(canvas.width / (window.devicePixelRatio || 1) * 0.46, 440);
+          const virtualSrcBox = {
+            x: singleBox.x - spacing,
+            y: singleBox.y,
+            size: singleBox.size
+          };
+
+          const pCount = state.particles.length;
+          const pSize = (singleBox.size / state.gridSize) * 0.94;
+
+          for (let i = 0; i < pCount; i++) {
+            const p = state.particles[i];
+            const tStart = p.departDelay * 0.5;
+            const tEnd = 1.0 - (p.arriveDelay * 0.5);
+
+            let localT;
+            if (t <= tStart) {
+              localT = 0;
+            } else if (t >= tEnd) {
+              localT = 1;
+            } else {
+              localT = (t - tStart) / (tEnd - tStart);
+            }
+
+            // Target coordinates on the active single box
+            const tgtNx = isImage ? p.srcNx : p.tgtNx;
+            const tgtNy = isImage ? p.srcNy : p.tgtNy;
+            const srcNx = tgtNx;
+            const srcNy = tgtNy;
+
+            const startX = virtualSrcBox.x + srcNx * virtualSrcBox.size;
+            const startY = virtualSrcBox.y + srcNy * virtualSrcBox.size;
+            const endX = singleBox.x + tgtNx * singleBox.size;
+            const endY = singleBox.y + tgtNy * singleBox.size;
+
+            let curX, curY, flightStatus;
+
+            if (localT === 0) {
+              // Still at virtual sender -> completely offscreen/unrendered
+              continue;
+            } else if (localT === 1) {
+              curX = endX;
+              curY = endY;
+              flightStatus = 1;
+            } else {
+              flightStatus = localT;
+              const eased = easeInOutCubic(localT);
+              const baseX = startX + (endX - startX) * eased;
+              const baseY = startY + (endY - startY) * eased;
+
+              const arc = Math.sin(localT * Math.PI);
+              const curl = Math.sin(localT * p.curlFreq + p.curlPhase) * 14 * state.chaos;
+
+              curX = baseX + (p.chaosVx * arc * 0.5);
+              curY = baseY + (p.arcHeight * arc) + (p.chaosVy * arc * 0.5) + curl;
+            }
+
+            // Render voxel matching active model color
+            renderSingleVoxel(curX, curY, pSize, flightStatus, baseColor, baseRgb);
+          }
+
+          ctx.restore();
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 3. COMPILING_SHADERS: Stationary chromatic flicker & center core
+        // -------------------------------------------------------------
+        case 'COMPILING_SHADERS': {
+          const coreRadius = (Math.sin(now * 0.008) * 0.2 + 0.35) * singleBox.size * 0.7;
+          const centerX = singleBox.x + singleBox.size / 2;
+          const centerY = singleBox.y + singleBox.size / 2;
+
+          const grad = ctx.createRadialGradient(centerX, centerY, 4, centerX, centerY, Math.max(coreRadius, 6));
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+          grad.addColorStop(0.3, 'rgba(245, 158, 11, 0.25)');
+          grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(centerX, centerY, Math.max(coreRadius, 6), 0, Math.PI * 2);
+          ctx.fill();
+
+          for (let i = 0; i < activePixels.length; i++) {
+            const p = activePixels[i];
+            const x = singleBox.x + p.nx * singleBox.size;
+            const y = singleBox.y + p.ny * singleBox.size;
+
+            const isFlicker = Math.sin(now * 0.03 + i * 2.3) > 0.3;
+            const jitterX = (Math.random() - 0.5) * 1.5 * state.chaos;
+            const jitterY = (Math.random() - 0.5) * 1.5 * state.chaos;
+
+            if (isFlicker) {
+              const pal = ['#ffffff', '#38bdf8', '#f59e0b', '#ec4899', '#a855f7'];
+              ctx.fillStyle = pal[i % pal.length];
+            } else {
+              ctx.fillStyle = baseColor;
+            }
+
+            ctx.fillRect(Math.round(x + jitterX - pixelSize/2), Math.round(y + jitterY - pixelSize/2), pixelSize, pixelSize);
+          }
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 4. WARMING_UP: Horizontal laser beam sweep with custom line color
+        // -------------------------------------------------------------
+        case 'WARMING_UP': {
+          const sweepX = singleBox.x + t * singleBox.size;
+
+          ctx.strokeStyle = state.laserColorHex;
+          ctx.lineWidth = Math.max(2, singleBox.size * 0.012);
+          if (state.trails) {
+            ctx.shadowColor = state.laserColorHex;
+            ctx.shadowBlur = 10;
+          }
+          ctx.beginPath();
+          ctx.moveTo(sweepX, singleBox.y - 4);
+          ctx.lineTo(sweepX, singleBox.y + singleBox.size + 4);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          for (let i = 0; i < activePixels.length; i++) {
+            const p = activePixels[i];
+            const x = singleBox.x + p.nx * singleBox.size;
+            const y = singleBox.y + p.ny * singleBox.size;
+
+            const distToSweep = Math.abs(x - sweepX);
+            const isPassed = x <= sweepX;
+
+            if (distToSweep < 14) {
+              const heat = 1.0 - (distToSweep / 14);
+              ctx.fillStyle = lerpColor(baseRgb, state.laserRgb, heat);
+              if (state.trails) {
+                ctx.shadowColor = state.laserColorHex;
+                ctx.shadowBlur = 8 * heat;
+              }
+              const pW = pixelSize * (1 + heat * 0.3);
+              ctx.fillRect(Math.round(x - pW/2), Math.round(y - pW/2), pW, pW);
+              ctx.shadowBlur = 0;
+            } else if (isPassed) {
+              ctx.fillStyle = baseColor;
+              ctx.fillRect(Math.round(x - pixelSize/2), Math.round(y - pixelSize/2), pixelSize, pixelSize);
+            } else {
+              ctx.fillStyle = `rgba(${baseRgb.r}, ${baseRgb.g}, ${baseRgb.b}, 0.28)`;
+              ctx.fillRect(Math.round(x - pixelSize/2), Math.round(y - pixelSize/2), pixelSize, pixelSize);
+            }
+          }
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 5. GENERATING: Circular orbital particle stream with tapered head/tail
+        // -------------------------------------------------------------
+        case 'GENERATING': {
+          for (let i = 0; i < activePixels.length; i++) {
+            const p = activePixels[i];
+            const x = singleBox.x + p.nx * singleBox.size;
+            const y = singleBox.y + p.ny * singleBox.size;
+
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(Math.round(x - pixelSize/2), Math.round(y - pixelSize/2), pixelSize, pixelSize);
+          }
+
+          const centerX = singleBox.x + singleBox.size / 2;
+          const centerY = singleBox.y + singleBox.size / 2;
+          const baseRadius = (singleBox.size / 2) * (state.spinnerRadiusPct / 100);
+          const tailAngleRad = (state.spinnerTailDeg * Math.PI) / 180;
+          const angularSpeed = (now * 0.0035 * state.spinnerDir) % (Math.PI * 2);
+
+          const numStreamVoxels = Math.max(30, Math.floor(baseRadius * 0.7));
+
+          for (let j = 0; j < numStreamVoxels; j++) {
+            const frac = j / (numStreamVoxels - 1);
+            const angle = angularSpeed - frac * tailAngleRad * state.spinnerDir;
+
+            const chaosRadialOffset = (Math.sin(now * 0.01 + j * 1.5) * state.spinnerStrokeWidth * 0.5) * (state.chaos * 0.8);
+            const chaosAngularJitter = (Math.cos(now * 0.015 + j * 2.1) * 0.05) * state.chaos;
+
+            const r = baseRadius + chaosRadialOffset;
+            const finalAngle = angle + chaosAngularJitter;
+
+            const px = centerX + Math.cos(finalAngle) * r;
+            const py = centerY + Math.sin(finalAngle) * r;
+
+            const intensity = 1.0 - frac;
+            const voxelScale = pixelSize * (0.8 + intensity * 0.5);
+
+            if (intensity > 0.85) {
+              ctx.fillStyle = '#ffffff';
+              if (state.trails) {
+                ctx.shadowColor = '#10b981';
+                ctx.shadowBlur = 10;
+              }
+            } else {
+              ctx.fillStyle = `rgba(16, 185, 129, ${Math.max(0.08, intensity * 0.9)})`;
+              ctx.shadowBlur = 0;
+            }
+
+            ctx.fillRect(Math.round(px - voxelScale/2), Math.round(py - voxelScale/2), voxelScale, voxelScale);
+            ctx.shadowBlur = 0;
+          }
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 6. UNLOADING: Exact Swapping Sender with Strict In-Frame Clipping!
+        // Inward column peel from inner edge first, blasted along swapping physics.
+        // -------------------------------------------------------------
+        case 'UNLOADING': {
+          // Strict frame clipping: Particles strictly confined inside origin boundary
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(singleBox.x, singleBox.y, singleBox.size, singleBox.size);
+          ctx.clip();
+
+          // Compute matching virtual target box so trajectory is identical to SWAPPING
+          const spacing = Math.min(canvas.width / (window.devicePixelRatio || 1) * 0.46, 440);
+          const virtualTgtBox = {
+            x: singleBox.x + spacing,
+            y: singleBox.y,
+            size: singleBox.size
+          };
+
+          const pCount = state.particles.length;
+          const pSize = (singleBox.size / state.gridSize) * 0.94;
+
+          for (let i = 0; i < pCount; i++) {
+            const p = state.particles[i];
+            const tStart = p.departDelay * 0.5;
+            const tEnd = 1.0 - (p.arriveDelay * 0.5);
+
+            let localT;
+            if (t <= tStart) {
+              localT = 0;
+            } else if (t >= tEnd) {
+              localT = 1;
+            } else {
+              localT = (t - tStart) / (tEnd - tStart);
+            }
+
+            // Sender coordinates on the active single box
+            const srcNx = isImage ? p.srcNx : p.tgtNx;
+            const srcNy = isImage ? p.srcNy : p.tgtNy;
+            const tgtNx = srcNx;
+            const tgtNy = srcNy;
+
+            const startX = singleBox.x + srcNx * singleBox.size;
+            const startY = singleBox.y + srcNy * singleBox.size;
+            const endX = virtualTgtBox.x + tgtNx * virtualTgtBox.size;
+            const endY = virtualTgtBox.y + tgtNy * virtualTgtBox.size;
+
+            let curX, curY, flightStatus;
+
+            if (localT === 0) {
+              curX = startX;
+              curY = startY;
+              flightStatus = 0;
+            } else if (localT === 1) {
+              // Deallocated outside -> do not draw
+              continue;
+            } else {
+              flightStatus = localT;
+              const eased = easeInOutCubic(localT);
+              const baseX = startX + (endX - startX) * eased;
+              const baseY = startY + (endY - startY) * eased;
+
+              const arc = Math.sin(localT * Math.PI);
+              const curl = Math.sin(localT * p.curlFreq + p.curlPhase) * 14 * state.chaos;
+
+              curX = baseX + (p.chaosVx * arc * 0.5);
+              curY = baseY + (p.arcHeight * arc) + (p.chaosVy * arc * 0.5) + curl;
+            }
+
+            renderSingleVoxel(curX, curY, pSize, flightStatus, baseColor, baseRgb);
+          }
+
+          ctx.restore();
+          break;
+        }
+
+        // -------------------------------------------------------------
+        // 7. SWAPPING: Full side-by-side inward column sweep
+        // -------------------------------------------------------------
+        case 'SWAPPING': {
+          const pSwapSize = (srcBox.size / state.gridSize) * 0.94;
+          const pCount = state.particles.length;
+
+          for (let i = 0; i < pCount; i++) {
+            const p = state.particles[i];
+            const tStart = p.departDelay * 0.5;
+            const tEnd = 1.0 - (p.arriveDelay * 0.5);
+
+            let localT;
+            if (t <= tStart) {
+              localT = 0;
+            } else if (t >= tEnd) {
+              localT = 1;
+            } else {
+              localT = (t - tStart) / (tEnd - tStart);
+            }
+
+            const startX = srcBox.x + p.srcNx * srcBox.size;
+            const startY = srcBox.y + p.srcNy * srcBox.size;
+            const endX = tgtBox.x + p.tgtNx * tgtBox.size;
+            const endY = tgtBox.y + p.tgtNy * tgtBox.size;
+
+            let curX, curY, flightStatus;
+
+            if (localT === 0) {
+              curX = startX;
+              curY = startY;
+              flightStatus = 0;
+            } else if (localT === 1) {
+              curX = endX;
+              curY = endY;
+              flightStatus = 1;
+            } else {
+              flightStatus = localT;
+              const eased = easeInOutCubic(localT);
+              const baseX = startX + (endX - startX) * eased;
+              const baseY = startY + (endY - startY) * eased;
+
+              const arc = Math.sin(localT * Math.PI);
+              const curl = Math.sin(localT * p.curlFreq + p.curlPhase) * 14 * state.chaos;
+
+              curX = baseX + (p.chaosVx * arc * 0.5);
+              curY = baseY + (p.arcHeight * arc) + (p.chaosVy * arc * 0.5) + curl;
+            }
+
+            renderVoxel(curX, curY, pSwapSize, flightStatus, p);
+          }
+          break;
+        }
+      }
+    }
+
+    function renderSingleVoxel(x, y, size, flightStatus, baseColor, baseRgb) {
+      ctx.save();
+      const half = size / 2;
+      const px = Math.round(x - half);
+      const py = Math.round(y - half);
+      const pSize = Math.max(Math.round(size), 1);
+
+      if (flightStatus === 0 || flightStatus === 1) {
+        ctx.fillStyle = baseColor;
+        if (state.trails) {
+          ctx.shadowColor = baseColor;
+          ctx.shadowBlur = 4;
+        }
+        ctx.fillRect(px, py, pSize, pSize);
+
+        if (pSize >= 4) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.fillRect(px + 1, py + 1, pSize - 2, pSize - 2);
+        }
+      } else {
+        const arcIntensity = Math.sin(flightStatus * Math.PI);
+        let voxelColor;
+
+        if (state.flightColorMode === 'morph') {
+          voxelColor = lerpColor(state.flightRgb, baseRgb, flightStatus);
+        } else {
+          voxelColor = state.flightStaticHex;
+        }
+
+        ctx.fillStyle = voxelColor;
+        if (state.trails) {
+          ctx.shadowColor = voxelColor;
+          ctx.shadowBlur = 6 * arcIntensity + 2;
+        }
+
+        const flightScale = 1.0 + arcIntensity * 0.3;
+        const curW = Math.max(Math.round(pSize * flightScale), 2);
+        ctx.fillRect(Math.round(x - curW / 2), Math.round(y - curW / 2), curW, curW);
+      }
+
+      ctx.restore();
+    }
+
+    function renderVoxel(x, y, size, flightStatus, p) {
+      ctx.save();
+      const half = size / 2;
+      const px = Math.round(x - half);
+      const py = Math.round(y - half);
+      const pSize = Math.max(Math.round(size), 1);
+
+      if (flightStatus === 0) {
+        ctx.fillStyle = state.srcColorHex;
+        if (state.trails) {
+          ctx.shadowColor = state.srcColorHex;
+          ctx.shadowBlur = 4;
+        }
+        ctx.fillRect(px, py, pSize, pSize);
+
+        if (pSize >= 4) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.fillRect(px + 1, py + 1, pSize - 2, pSize - 2);
+        }
+      } else if (flightStatus === 1) {
+        ctx.fillStyle = state.tgtColorHex;
+        if (state.trails) {
+          ctx.shadowColor = state.tgtColorHex;
+          ctx.shadowBlur = 4;
+        }
+        ctx.fillRect(px, py, pSize, pSize);
+
+        if (pSize >= 4) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.fillRect(px + 1, py + 1, pSize - 2, pSize - 2);
+        }
+      } else {
+        const arcIntensity = Math.sin(flightStatus * Math.PI);
+        let voxelColor;
+
+        if (state.flightColorMode === 'morph') {
+          voxelColor = lerpColor(state.srcRgb, state.tgtRgb, flightStatus);
+        } else {
+          voxelColor = state.flightStaticHex;
+        }
+
+        ctx.fillStyle = voxelColor;
+        if (state.trails) {
+          ctx.shadowColor = voxelColor;
+          ctx.shadowBlur = 6 * arcIntensity + 2;
+        }
+
+        const flightScale = 1.0 + arcIntensity * 0.3;
+        const curW = Math.max(Math.round(pSize * flightScale), 2);
+        ctx.fillRect(Math.round(x - curW / 2), Math.round(y - curW / 2), curW, curW);
+      }
+
+      ctx.restore();
+    }
+
+    function drawCyberBrackets(srcBox, tgtBox, singleBox) {
+      ctx.save();
+
+      const drawBox = (box, label, colorHex, active) => {
+        ctx.strokeStyle = active ? 'rgba(56, 189, 248, 0.3)' : 'rgba(56, 189, 248, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(box.x - 6, box.y - 6, box.size + 12, box.size + 12);
+
+        const len = 7;
+        ctx.strokeStyle = colorHex;
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.moveTo(box.x - 6, box.y - 6 + len);
+        ctx.lineTo(box.x - 6, box.y - 6);
+        ctx.lineTo(box.x - 6 + len, box.y - 6);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(box.x + box.size + 6 - len, box.y - 6);
+        ctx.lineTo(box.x + box.size + 6, box.y - 6);
+        ctx.lineTo(box.x + box.size + 6, box.y - 6 + len);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(box.x - 6, box.y + box.size + 6 - len);
+        ctx.lineTo(box.x - 6, box.y + box.size + 6);
+        ctx.lineTo(box.x - 6 + len, box.y + box.size + 6);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(box.x + box.size + 6 - len, box.y + box.size + 6);
+        ctx.lineTo(box.x + box.size + 6, box.y + box.size + 6);
+        ctx.lineTo(box.x + box.size + 6, box.y + box.size + 6 - len);
+        ctx.stroke();
+
+        ctx.fillStyle = active ? colorHex : '#64748b';
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillText(label, box.x - 4, box.y - 12);
+      };
+
+      if (state.lifecycle === 'SWAPPING') {
+        if (state.mode === 'in-place') {
+          const isSrcDominant = state.progress < 0.5;
+          const activeColor = isSrcDominant ? state.srcColorHex : state.tgtColorHex;
+          drawBox(srcBox, isSrcDominant ? 'CONTAINMENT ZONE [IMAGE PALETTE]' : 'CONTAINMENT ZONE [VISION EYE]', activeColor, true);
+        } else {
+          drawBox(srcBox, 'EMITTER [IMAGE]', state.srcColorHex, state.progress < 0.95);
+          drawBox(tgtBox, 'RECEPTOR [VISION]', state.tgtColorHex, state.progress > 0.05);
+
+          const midY = srcBox.y + srcBox.size / 2;
+          const startX = srcBox.x + srcBox.size + 14;
+          const endX = tgtBox.x - 14;
+
+          if (endX > startX + 20) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(startX, midY);
+            ctx.lineTo(endX, midY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+      } else {
+        const activeColor = state.activeSingleModel === 'IMAGE' ? state.srcColorHex : state.tgtColorHex;
+        const label = `RAM RESIDENCE [${state.activeSingleModel}] // ${state.lifecycle}`;
+        drawBox(singleBox, label, activeColor, true);
+      }
+
+      ctx.restore();
+    }
+
+    function setLifecycleState(newState) {
+      state.lifecycle = newState;
+      const info = STATE_INFO[newState];
+
+      metricVram.textContent = info.vram;
+      metricBus.textContent = info.bus;
+      stateDescription.textContent = info.desc;
+      statusModeText.textContent = `STATE: ${newState}`;
+
+      stateDot.style.backgroundColor = info.color;
+      statePing.style.backgroundColor = info.color;
+      statusModeDot.style.backgroundColor = info.color;
+      statusModeDot.style.boxShadow = `0 0 8px ${info.color}`;
+
+      document.querySelectorAll('.state-btn').forEach(btn => {
+        if (btn.dataset.state === newState) {
+          btn.className = 'state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all bg-cyan-500 text-black border border-cyan-400 shadow-md';
+        } else {
+          btn.className = 'state-btn flex-1 py-1.5 px-2.5 rounded-lg mono text-[11px] font-semibold whitespace-nowrap transition-all border border-transparent text-slate-400 hover:text-slate-200';
+        }
+      });
+
+      iconScaleControls.classList.add('hidden');
+      warmingLaserControls.classList.add('hidden');
+      generatingSpinnerControls.classList.add('hidden');
+
+      if (newState === 'SWAPPING') {
+        swappingLayoutControl.classList.remove('opacity-30', 'pointer-events-none');
+        disintegrationSection.classList.remove('opacity-30', 'pointer-events-none');
+        modelTargetSelector.classList.add('hidden');
+      } else {
+        swappingLayoutControl.classList.add('opacity-30', 'pointer-events-none');
+        disintegrationSection.classList.add('opacity-30', 'pointer-events-none');
+        modelTargetSelector.classList.remove('hidden');
+
+        if (newState === 'COMPILING_SHADERS') {
+          iconScaleControls.classList.remove('hidden');
+        } else if (newState === 'WARMING_UP') {
+          warmingLaserControls.classList.remove('hidden');
+        } else if (newState === 'GENERATING') {
+          generatingSpinnerControls.classList.remove('hidden');
+        }
+      }
+
+      state.progress = 0;
+      state.direction = 1;
+      scrubber.value = 0;
+      buildParticleSystem();
+    }
+
+    function initEventListeners() {
+      toggleBoundingBoxBtn.addEventListener('click', () => {
+        state.showBoundingBox = !state.showBoundingBox;
+        if (state.showBoundingBox) {
+          toggleBoundingBoxBtn.textContent = 'ENABLED';
+          toggleBoundingBoxBtn.className = 'text-[10px] px-2 py-0.5 rounded font-bold transition-all bg-cyan-950 text-cyan-300 border border-cyan-700/60';
+        } else {
+          toggleBoundingBoxBtn.textContent = 'DISABLED';
+          toggleBoundingBoxBtn.className = 'text-[10px] px-2 py-0.5 rounded font-bold transition-all bg-slate-800 text-slate-400 border border-slate-700';
+        }
+      });
+
+      document.querySelectorAll('.state-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setLifecycleState(btn.dataset.state);
+        });
+      });
+
+      spinnerRadiusSlider.addEventListener('input', (e) => {
+        state.spinnerRadiusPct = parseInt(e.target.value, 10);
+        spinnerRadiusVal.textContent = `${state.spinnerRadiusPct}%`;
+      });
+
+      spinnerTailSlider.addEventListener('input', (e) => {
+        state.spinnerTailDeg = parseInt(e.target.value, 10);
+        spinnerTailVal.textContent = `${state.spinnerTailDeg}°`;
+      });
+
+      spinnerStrokeSlider.addEventListener('input', (e) => {
+        state.spinnerStrokeWidth = parseInt(e.target.value, 10);
+        spinnerStrokeVal.textContent = `${state.spinnerStrokeWidth}px`;
+      });
+
+      spinnerDirBtn.addEventListener('click', () => {
+        state.spinnerDir *= -1;
+        spinnerDirBtn.textContent = state.spinnerDir === 1 ? 'CLOCKWISE ↻' : 'COUNTER-CLOCKWISE ↺';
+      });
+
+      document.querySelectorAll('.scale-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.scale-btn').forEach(b => {
+            b.className = 'scale-btn px-2.5 py-1 rounded text-slate-400 hover:text-white';
+          });
+          btn.className = 'scale-btn px-2.5 py-1 rounded bg-amber-500 text-black font-semibold';
+          state.previewScale = btn.dataset.scale;
+        });
+      });
+
+      quickLowResBtn.addEventListener('click', () => {
+        state.gridSize = 20;
+        resSlider.value = 20;
+        resVal.textContent = '20x20';
+        buildParticleSystem();
+      });
+
+      laserColorPicker.addEventListener('input', (e) => {
+        state.laserColorHex = e.target.value;
+        state.laserRgb = hexToRgb(e.target.value);
+        laserHexLabel.textContent = e.target.value.toUpperCase();
+      });
+
+      laserMatchModelBtn.addEventListener('click', () => {
+        const curModelHex = state.activeSingleModel === 'IMAGE' ? state.srcColorHex : state.tgtColorHex;
+        state.laserColorHex = curModelHex;
+        state.laserRgb = hexToRgb(curModelHex);
+        laserColorPicker.value = curModelHex;
+        laserHexLabel.textContent = curModelHex.toUpperCase();
+      });
+
+      laserWhiteBtn.addEventListener('click', () => {
+        state.laserColorHex = '#FFFFFF';
+        state.laserRgb = { r: 255, g: 255, b: 255 };
+        laserColorPicker.value = '#FFFFFF';
+        laserHexLabel.textContent = '#FFFFFF';
+      });
+
+      laserRedBtn.addEventListener('click', () => {
+        state.laserColorHex = '#FF2222';
+        state.laserRgb = { r: 255, g: 34, b: 34 };
+        laserColorPicker.value = '#FF2222';
+        laserHexLabel.textContent = '#FF2222';
+      });
+
+      selectModelImage.addEventListener('click', () => {
+        state.activeSingleModel = 'IMAGE';
+        selectModelImage.className = 'px-2 py-0.5 rounded font-bold transition-all bg-red-500/20 text-red-300 border border-red-500/40';
+        selectModelVision.className = 'px-2 py-0.5 rounded font-bold transition-all text-slate-400 hover:text-white';
+      });
+
+      selectModelVision.addEventListener('click', () => {
+        state.activeSingleModel = 'VISION';
+        selectModelVision.className = 'px-2 py-0.5 rounded font-bold transition-all bg-purple-500/20 text-purple-300 border border-purple-500/40';
+        selectModelImage.className = 'px-2 py-0.5 rounded font-bold transition-all text-slate-400 hover:text-white';
+      });
+
+      scrubber.addEventListener('input', (e) => {
+        state.isPlaying = false;
+        playIcon.textContent = '▶ PLAY';
+        state.progress = parseFloat(e.target.value);
+      });
+
+      playBtn.addEventListener('click', () => {
+        state.isPlaying = !state.isPlaying;
+        playIcon.textContent = state.isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+        if (state.isPlaying) state.lastTime = performance.now();
+      });
+
+      reverseBtn.addEventListener('click', () => {
+        state.direction *= -1;
+        state.isPlaying = true;
+        playIcon.textContent = '⏸ PAUSE';
+        state.lastTime = performance.now();
+      });
+
+      restartBtn.addEventListener('click', () => {
+        state.progress = 0;
+        state.direction = 1;
+        scrubber.value = 0;
+        state.isPlaying = true;
+        playIcon.textContent = '⏸ PAUSE';
+        state.lastTime = performance.now();
+      });
+
+      reseedBtn.addEventListener('click', () => {
+        buildParticleSystem();
+      });
+
+      modeSideBySide.addEventListener('click', () => {
+        state.mode = 'side-by-side';
+        modeSideBySide.className = 'px-3 py-1 rounded-md font-semibold transition-all bg-cyan-500 text-black shadow';
+        modeInPlace.className = 'px-3 py-1 rounded-md text-slate-400 hover:text-white transition-all font-medium';
+      });
+
+      modeInPlace.addEventListener('click', () => {
+        state.mode = 'in-place';
+        modeInPlace.className = 'px-3 py-1 rounded-md font-semibold transition-all bg-cyan-500 text-black shadow';
+        modeSideBySide.className = 'px-3 py-1 rounded-md text-slate-400 hover:text-white transition-all font-medium';
+      });
+
+      function updateDisintegrationUI(activeMode) {
+        state.disintegrationMode = activeMode;
+        const btns = [
+          { btn: disModeColumn, id: 'column', color: 'cyan' },
+          { btn: disModeRandom, id: 'random', color: 'amber' },
+          { btn: disModeAll, id: 'all', color: 'emerald' }
+        ];
+
+        btns.forEach(item => {
+          if (item.id === activeMode) {
+            item.btn.className = `p-2 rounded-lg border border-${item.color}-500/60 bg-${item.color}-950/40 text-${item.color}-300 text-left transition-all font-medium flex flex-col gap-0.5`;
+          } else {
+            item.btn.className = 'p-2 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200 text-left transition-all font-medium flex flex-col gap-0.5';
+          }
+        });
+
+        buildParticleSystem();
+      }
+
+      disModeColumn.addEventListener('click', () => updateDisintegrationUI('column'));
+      disModeRandom.addEventListener('click', () => updateDisintegrationUI('random'));
+      disModeAll.addEventListener('click', () => updateDisintegrationUI('all'));
+
+      speedSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        state.duration = val;
+        speedVal.textContent = `${val.toFixed(1)}s`;
+      });
+
+      chaosSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        state.chaos = val;
+        chaosVal.textContent = `${val.toFixed(1)}x`;
+        buildParticleSystem();
+      });
+
+      resSlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        state.gridSize = val;
+        resVal.textContent = `${val}x${val}`;
+        buildParticleSystem();
+      });
+
+      srcColorPicker.addEventListener('input', (e) => {
+        state.srcColorHex = e.target.value;
+        state.srcRgb = hexToRgb(e.target.value);
+        srcHexLabel.textContent = e.target.value.toUpperCase();
+      });
+
+      tgtColorPicker.addEventListener('input', (e) => {
+        state.tgtColorHex = e.target.value;
+        state.tgtRgb = hexToRgb(e.target.value);
+        tgtHexLabel.textContent = e.target.value.toUpperCase();
+      });
+
+      flightModeMorphBtn.addEventListener('click', () => {
+        state.flightColorMode = 'morph';
+        flightModeLabel.textContent = 'INTERPOLATE';
+        flightModeMorphBtn.className = 'flex-1 py-1 text-[10px] rounded bg-cyan-950 text-cyan-300 border border-cyan-700/60 font-medium';
+        flightModeStaticBtn.className = 'flex-1 py-1 text-[10px] rounded bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700 font-medium';
+        flightStaticPicker.classList.add('hidden');
+      });
+
+      flightModeStaticBtn.addEventListener('click', () => {
+        state.flightColorMode = 'static';
+        flightModeLabel.textContent = 'STATIC TINT';
+        flightModeStaticBtn.className = 'flex-1 py-1 text-[10px] rounded bg-cyan-950 text-cyan-300 border border-cyan-700/60 font-medium';
+        flightModeMorphBtn.className = 'flex-1 py-1 text-[10px] rounded bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700 font-medium';
+        flightStaticPicker.classList.remove('hidden');
+      });
+
+      flightStaticPicker.addEventListener('input', (e) => {
+        state.flightStaticHex = e.target.value;
+        state.flightRgb = hexToRgb(e.target.value);
+      });
+
+      trailToggleBtn.addEventListener('click', () => {
+        state.trails = !state.trails;
+        trailStatusText.textContent = state.trails ? 'ACTIVE BLOOM' : 'SHARP SOLID';
+        trailStatusText.className = state.trails ? 'text-[10px] text-cyan-400' : 'text-[10px] text-slate-400';
+      });
+    }
+
+    // Launch application
+    window.onload = function() {
+      resizeCanvas();
+      buildParticleSystem();
+      initEventListeners();
+      setLifecycleState('SWAPPING');
+      state.lastTime = performance.now();
+      state.fpsTimer = performance.now();
+      requestAnimationFrame(render);
+    };
+  </script>
+</body>
+</html>
