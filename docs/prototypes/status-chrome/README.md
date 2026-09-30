@@ -1,4 +1,4 @@
-﻿# Status chrome prototype (voxel morph)
+# Status chrome prototype (voxel morph)
 
 Interactive design reference for BindX Hub **model-status chrome**.
 
@@ -19,3 +19,11 @@ Entry in the Hub app: **Tune** (settings) -> **Model status chrome prototype**.
 ## Later reuse
 
 This folder may later feed the BindX website or GitHub Pages as a public interactive reference. Keep the HTML self-contained (CDN Tailwind is fine for the lab).
+
+## Multi-slot parking (app-side)
+
+The HTML demo currently animates a **single** icon pair (1–2 modalities). Multi-resident parking (up to 5 modality icons that **slide apart** for a swap/load corridor, then slide together) is invented in the Kotlin Hub UI (`ModelStatusParkingStrip` / ENG-02.8). Product chrome places that strip **outside** the model-name dropdown. An HTML multi-slot demo is optional Future work for the website; the app layout is authoritative.
+
+## Legend / explainer
+
+Tap-modality animated legend (load / unload / parallel) is **Future only** — do not build in the HTML lab yet.
