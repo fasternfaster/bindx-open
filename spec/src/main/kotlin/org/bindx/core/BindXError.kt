@@ -11,6 +11,7 @@ object BindXError {
     const val ERROR_CANCELLED = 499
     const val ERROR_PIPE_TRUNCATED = 508
     const val ERROR_SERVICE_TERMINATED = 509
+    const val ERROR_WORKER_CRASHED = 510
     
     fun getMessage(code: Int): String = when (code) {
         ERROR_UNAUTHORIZED -> "Caller authentication failed or permission revoked."
@@ -22,6 +23,7 @@ object BindXError {
         ERROR_CANCELLED -> "Inference was cancelled by caller or user action."
         ERROR_PIPE_TRUNCATED -> "Inference pipe was truncated or token count mismatched."
         ERROR_SERVICE_TERMINATED -> "Inference daemon terminated or disconnected."
+        ERROR_WORKER_CRASHED -> "Inference worker process died. The daemon connection is still up."
         else -> "An unexpected BindX error occurred (code: $code)."
     }
 }

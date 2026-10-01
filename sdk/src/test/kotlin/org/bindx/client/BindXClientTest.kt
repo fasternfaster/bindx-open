@@ -1,8 +1,11 @@
 package org.bindx.client
 
 import android.content.Context
+import android.os.DeadObjectException
 import app.cash.turbine.test
+import java.util.concurrent.atomic.AtomicInteger
 import org.bindx.core.AudioChunk
+import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -137,6 +140,93 @@ class BindXClientTest {
             assertTrue(error is BindXException)
             assertEquals(403, (error as BindXException).errorCode)
         }
+    }
+
+    @Test
+    fun testWorkerCrashedFailsTurnAndKeepsDaemonConnection() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+        val calls = AtomicInteger(0)
+        every { mockService.serviceVersion } returns 7
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            if (calls.incrementAndGet() == 1) {
+                callbackSlot.captured.onError(BindXError.ERROR_WORKER_CRASHED, "inference worker died")
+                pipe[1].close()
+            } else {
+                val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+                Thread {
+                    writer.writeChunk("ok")
+                    writer.writeComplete(1, 1, 10L, "STOP")
+                    writer.close()
+                }.start()
+            }
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+        assertEquals(DaemonConnectionState.CONNECTED, client.connectionState)
+
+        client.prompt("Hi").test {
+            val error = awaitError()
+            assertTrue(error is WorkerCrashedException)
+            assertEquals(BindXError.ERROR_WORKER_CRASHED, (error as WorkerCrashedException).errorCode)
+        }
+        assertEquals(DaemonConnectionState.CONNECTED, client.connectionState)
+        assertEquals(7, client.serviceVersion)
+
+        client.prompt("Again").test {
+            assertEquals("ok", awaitItem())
+            awaitComplete()
+        }
+        assertEquals(DaemonConnectionState.CONNECTED, client.connectionState)
+    }
+
+    @Test
+    fun testInBandWorkerCrashedFailsTurnAndKeepsDaemonConnection() = runTest {
+        every {
+            mockService.streamInference(any(), any())
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeError(BindXError.ERROR_WORKER_CRASHED, "inference worker died")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val req = InferenceRequest(requestId = "r-worker", prompt = "Hi")
+        client.streamEvents(req).test {
+            assertEquals(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, "inference worker died"), awaitItem())
+            val error = awaitError()
+            assertTrue(error is WorkerCrashedException)
+        }
+        assertEquals(DaemonConnectionState.CONNECTED, client.connectionState)
+    }
+
+    @Test
+    fun testDaemonDeathMarksConnectionDisconnected() = runTest {
+        every { mockService.streamInference(any(), any()) } throws DeadObjectException()
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        client.prompt("Hi").test {
+            val error = awaitError()
+            assertTrue(error is BindXException)
+            assertTrue(error !is WorkerCrashedException)
+            assertEquals(BindXError.ERROR_SERVICE_TERMINATED, (error as BindXException).errorCode)
+        }
+        assertEquals(DaemonConnectionState.DISCONNECTED, client.connectionState)
     }
 
     @Test

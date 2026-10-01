@@ -62,10 +62,19 @@ data class DiscoveredModel(
  * Provides lifecycle management, automatic cancellation handling on flow collection stop,
  * frictionless consent redirection, and Play Store installation discovery.
  */
+enum class DaemonConnectionState {
+    CONNECTED,
+    DISCONNECTED,
+}
+
 class BindXClient(
     private val context: Context,
     private val service: IBindXService
 ) {
+
+    @Volatile
+    var connectionState: DaemonConnectionState = DaemonConnectionState.CONNECTED
+        private set
 
     @Volatile
     var isForeground: Boolean = true
@@ -148,7 +157,7 @@ class BindXClient(
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
-                close(BindXException(errorCode, errorMessage))
+                close(requestFailure(errorCode, errorMessage))
             }
 
             override fun onConsentRequired(consentIntent: Intent) {
@@ -168,7 +177,7 @@ class BindXClient(
         val pfd = try {
             service.streamInference(outgoing, callback)
         } catch (e: DeadObjectException) {
-            close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during streamInference: ${e.message}"))
+            close(daemonTerminated("Daemon terminated during streamInference: ${e.message}"))
             return@callbackFlow
         } catch (e: Exception) {
             close(e)
@@ -217,7 +226,7 @@ class BindXClient(
                             }
                             is TokenFrame.Error -> {
                                 isTerminal.set(true)
-                                close(BindXException(frame.errorCode, frame.errorMessage))
+                                close(requestFailure(frame.errorCode, frame.errorMessage))
                                 return@use
                             }
                         }
@@ -231,7 +240,7 @@ class BindXClient(
                 }
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)
-                close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
+                close(daemonTerminated("Daemon terminated during inference: ${e.message}"))
             } catch (e: Exception) {
                 isTerminal.set(true)
                 close(e)
@@ -371,7 +380,7 @@ class BindXClient(
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
                 trySend(InferenceEvent.Error(errorCode, errorMessage))
-                close(BindXException(errorCode, errorMessage))
+                close(requestFailure(errorCode, errorMessage))
             }
 
             override fun onConsentRequired(consentIntent: Intent) {
@@ -403,7 +412,7 @@ class BindXClient(
         val pfd = try {
             service.streamInference(outgoing, callback)
         } catch (e: DeadObjectException) {
-            close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during streamInference: ${e.message}"))
+            close(daemonTerminated("Daemon terminated during streamInference: ${e.message}"))
             return@callbackFlow
         } catch (e: Exception) {
             close(e)
@@ -454,7 +463,7 @@ class BindXClient(
                             is TokenFrame.Error -> {
                                 isTerminal.set(true)
                                 trySend(InferenceEvent.Error(frame.errorCode, frame.errorMessage))
-                                close(BindXException(frame.errorCode, frame.errorMessage))
+                                close(requestFailure(frame.errorCode, frame.errorMessage))
                                 return@use
                             }
                         }
@@ -468,8 +477,9 @@ class BindXClient(
                 }
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)
-                trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
-                close(BindXException(BindXError.ERROR_SERVICE_TERMINATED, "Daemon terminated during inference: ${e.message}"))
+                val detail = "Daemon terminated during inference: ${e.message}"
+                trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
+                close(daemonTerminated(detail))
             } catch (e: Exception) {
                 isTerminal.set(true)
                 close(e)
@@ -524,7 +534,7 @@ class BindXClient(
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
-                close(BindXException(errorCode, errorMessage))
+                close(requestFailure(errorCode, errorMessage))
             }
         }
 
@@ -611,7 +621,7 @@ class BindXClient(
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
                 trySend(AudioStreamEvent.Error(errorCode, errorMessage))
-                close(BindXException(errorCode, errorMessage))
+                close(requestFailure(errorCode, errorMessage))
             }
         }
 
@@ -813,7 +823,22 @@ class BindXClient(
             return connection
         }
     }
+
+    private fun requestFailure(errorCode: Int, errorMessage: String): BindXException {
+        if (errorCode == BindXError.ERROR_WORKER_CRASHED) {
+            return WorkerCrashedException(errorMessage)
+        }
+        return BindXException(errorCode, errorMessage)
+    }
+
+    private fun daemonTerminated(message: String): BindXException {
+        connectionState = DaemonConnectionState.DISCONNECTED
+        return BindXException(BindXError.ERROR_SERVICE_TERMINATED, message)
+    }
 }
 
-class BindXException(val errorCode: Int, message: String) :
+open class BindXException(val errorCode: Int, message: String) :
     RuntimeException("BindX error [$errorCode]: $message")
+
+class WorkerCrashedException(message: String) :
+    BindXException(BindXError.ERROR_WORKER_CRASHED, message)
