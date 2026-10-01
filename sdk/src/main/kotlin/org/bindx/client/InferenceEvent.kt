@@ -75,4 +75,14 @@ sealed class InferenceEvent {
      * (clamp, Important! Hub lock, or model/tier substitution). ENG-05.2.3.
      */
     data class ParamsAcknowledged(val ack: InferenceAck) : InferenceEvent()
+
+    /**
+     * IPC-01.2 phase for this request. [detailMessage] is the `v=1` detail string.
+     * [elapsedMillis] is milliseconds since the request started on the daemon.
+     */
+    data class StatusUpdate(
+        val statusCode: Int,
+        val detailMessage: String,
+        val elapsedMillis: Long,
+    ) : InferenceEvent()
 }

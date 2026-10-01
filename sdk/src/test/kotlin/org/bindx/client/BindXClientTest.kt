@@ -7,6 +7,8 @@ import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import io.mockk.every
 import io.mockk.mockk
@@ -164,6 +166,40 @@ class BindXClientTest {
             assertEquals(InferenceEvent.Routing("LOCAL_NPU"), awaitItem())
             assertEquals(InferenceEvent.Token("Event token"), awaitItem())
             assertEquals(InferenceEvent.Complete("STOP", 5, 1, 42L), awaitItem())
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun testStreamEventsForwardsStatusUpdate() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+        val detail = InferenceStatusDetail.encode(
+            modality = Modality.TEXT_LLM,
+            modelId = "gemma-4-E2B",
+        )
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                callbackSlot.captured.onStatusUpdate(InferenceStatus.LOADING_WEIGHTS, detail, 15L)
+                writer.writeChunk("Hi")
+                writer.writeComplete(1, 1, 5L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        client.streamEvents(InferenceRequest(requestId = "r-status", prompt = "Hi")).test {
+            assertEquals(InferenceEvent.StatusUpdate(InferenceStatus.LOADING_WEIGHTS, detail, 15L), awaitItem())
+            assertEquals(InferenceEvent.Token("Hi"), awaitItem())
+            assertEquals(InferenceEvent.Complete("STOP", 1, 1, 5L), awaitItem())
             awaitComplete()
         }
     }

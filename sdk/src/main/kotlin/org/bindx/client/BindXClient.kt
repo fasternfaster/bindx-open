@@ -159,6 +159,10 @@ class BindXClient(
             override fun onParamsAcknowledged(ack: InferenceAck) {
                 // Token-only Flow; structured ack is available via streamEvents().
             }
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                // Token-only Flow; lifecycle phases are available via streamEvents().
+            }
         }
 
         val pfd = try {
@@ -380,6 +384,10 @@ class BindXClient(
 
             override fun onParamsAcknowledged(ack: InferenceAck) {
                 trySend(InferenceEvent.ParamsAcknowledged(ack))
+            }
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                trySend(InferenceEvent.StatusUpdate(statusCode, detailMessage, elapsedMillis))
             }
         }
 
