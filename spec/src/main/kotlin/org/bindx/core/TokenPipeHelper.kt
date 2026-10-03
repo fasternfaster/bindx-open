@@ -167,13 +167,39 @@ object TokenPipeHelper {
             emit(frame)
         }
     }.flowOn(Dispatchers.IO)
+    /**
+     * Reads a raw chunk of payload bytes from [inputStream] decoded as UTF-8.
+     * Returns null upon reaching standard POSIX EOF.
+     */
+    fun readRawChunk(inputStream: InputStream, buffer: ByteArray = ByteArray(4096)): String? {
+        val read = inputStream.read(buffer)
+        if (read == -1) return null
+        return String(buffer, 0, read, Charsets.UTF_8)
+    }
 }
 
 /**
  * Helper class to serialize and write wire frames to an output stream.
  */
 class TokenPipeWriter(out: OutputStream) : AutoCloseable {
+    private val rawOut = out
     private val dos = DataOutputStream(out)
+
+    /**
+     * Writes raw payload bytes directly to the pipe without wire headers (GAP-IPC-01, IPC-02.3).
+     */
+    fun writeRaw(bytes: ByteArray) {
+        rawOut.write(bytes)
+        rawOut.flush()
+    }
+
+    /**
+     * Writes raw UTF-8 string directly to the pipe without wire headers (GAP-IPC-01, IPC-02.3).
+     */
+    fun writeRaw(text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        writeRaw(bytes)
+    }
 
     fun writeChunk(text: String) {
         val bytes = text.toByteArray(Charsets.UTF_8)

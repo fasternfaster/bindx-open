@@ -23,16 +23,20 @@ import org.bindx.core.ModelTier
 import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.bindx.core.InferenceStats
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
+import java.io.BufferedInputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -148,16 +152,19 @@ class BindXClient(
         val ownsPipe = outgoing !== request
 
         val isTerminal = AtomicBoolean(false)
+        val statsDeferred = CompletableDeferred<InferenceStats>()
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {}
 
-            override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
-                // Secondary notification; pipe COMPLETE frame handles terminal state
+            override fun onComplete(stats: InferenceStats) {
+                statsDeferred.complete(stats)
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
-                close(requestFailure(errorCode, errorMessage))
+                val ex = requestFailure(errorCode, errorMessage)
+                statsDeferred.completeExceptionally(ex)
+                close(ex)
             }
 
             override fun onConsentRequired(consentIntent: Intent) {
@@ -192,51 +199,109 @@ class BindXClient(
         val readerJob = launch(Dispatchers.IO) {
             var accumulatedTokens = 0
             var receivedComplete = false
+            var isFramed = false
             try {
-                TokenPipeHelper.openInputStream(pfd).use { inputStream ->
-                    while (true) {
-                        val frame = try {
-                            TokenPipeHelper.readNextFrame(inputStream)
-                        } catch (e: Exception) {
-                            throw BindXException(
-                                BindXError.ERROR_PIPE_TRUNCATED,
-                                "Pipe read error before completion: ${e.message}"
-                            )
-                        } ?: break
+                val bis = BufferedInputStream(TokenPipeHelper.openInputStream(pfd))
+                bis.use { inputStream ->
+                    bis.mark(5)
+                    val b0 = bis.read()
+                    if (b0 != -1) {
+                        val b1 = bis.read()
+                        val b2 = bis.read()
+                        val b3 = bis.read()
+                        val tag = bis.read()
+                        bis.reset()
+                        if (b0 == 0 && b1 == 0 && tag in 1..4) {
+                            isFramed = true
+                        }
+                    }
 
-                        when (frame) {
-                            is TokenFrame.Chunk -> {
-                                accumulatedTokens++
-                                trySend(frame.text)
-                            }
-                            is TokenFrame.Flush -> {
-                                // UI frame sync marker
-                            }
-                            is TokenFrame.Complete -> {
-                                receivedComplete = true
-                                if (accumulatedTokens != frame.completionTokens) {
-                                    throw BindXException(
-                                        BindXError.ERROR_PIPE_TRUNCATED,
-                                        "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
-                                    )
+                    if (isFramed) {
+                        while (true) {
+                            val frame = try {
+                                TokenPipeHelper.readNextFrame(inputStream)
+                            } catch (e: Exception) {
+                                throw BindXException(
+                                    BindXError.ERROR_PIPE_TRUNCATED,
+                                    "Pipe read error before completion: ${e.message}"
+                                )
+                            } ?: break
+
+                            when (frame) {
+                                is TokenFrame.Chunk -> {
+                                    accumulatedTokens++
+                                    trySend(frame.text)
                                 }
-                                isTerminal.set(true)
-                                close()
-                                return@use
+                                is TokenFrame.Flush -> {
+                                    // UI frame sync marker
+                                }
+                                is TokenFrame.Complete -> {
+                                    receivedComplete = true
+                                    if (accumulatedTokens != frame.completionTokens) {
+                                        throw BindXException(
+                                            BindXError.ERROR_PIPE_TRUNCATED,
+                                            "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
+                                        )
+                                    }
+                                    statsDeferred.complete(
+                                        InferenceStats(
+                                            finishReason = frame.finishReason,
+                                            promptTokens = frame.promptTokens,
+                                            completionTokens = frame.completionTokens,
+                                            durationMs = frame.durationMs
+                                        )
+                                    )
+                                    isTerminal.set(true)
+                                    close()
+                                    return@use
+                                }
+                                is TokenFrame.Error -> {
+                                    isTerminal.set(true)
+                                    val ex = requestFailure(frame.errorCode, frame.errorMessage)
+                                    statsDeferred.completeExceptionally(ex)
+                                    close(ex)
+                                    return@use
+                                }
                             }
-                            is TokenFrame.Error -> {
-                                isTerminal.set(true)
-                                close(requestFailure(frame.errorCode, frame.errorMessage))
-                                return@use
-                            }
+                        }
+                    } else {
+                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
+                        val buf = ByteArray(4096)
+                        while (true) {
+                            val read = inputStream.read(buf)
+                            if (read == -1) break
+                            val text = String(buf, 0, read, Charsets.UTF_8)
+                            accumulatedTokens++
+                            trySend(text)
                         }
                     }
                 }
-                if (!receivedComplete && !isTerminal.get()) {
+
+                if (isFramed && !receivedComplete && !isTerminal.get()) {
                     throw BindXException(
                         BindXError.ERROR_PIPE_TRUNCATED,
                         "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
                     )
+                }
+
+                if (!isFramed && !isTerminal.get()) {
+                    val stats = try {
+                        withTimeoutOrNull(500L) {
+                            statsDeferred.await()
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (stats == null) {
+                        if (!isTerminal.get()) {
+                            throw WorkerCrashedException(
+                                "Inference worker process died (pipe EOF without AIDL onComplete)"
+                            )
+                        }
+                    } else {
+                        isTerminal.set(true)
+                        close()
+                    }
                 }
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)
@@ -368,19 +433,22 @@ class BindXClient(
      */
     fun streamEvents(request: InferenceRequest): Flow<InferenceEvent> = callbackFlow {
         val isTerminal = AtomicBoolean(false)
+        val statsDeferred = CompletableDeferred<InferenceStats>()
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String) {
                 trySend(InferenceEvent.Routing(route))
             }
 
-            override fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int) {
-                // Secondary notification; pipe COMPLETE frame handles terminal state
+            override fun onComplete(stats: InferenceStats) {
+                statsDeferred.complete(stats)
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
                 trySend(InferenceEvent.Error(errorCode, errorMessage))
-                close(requestFailure(errorCode, errorMessage))
+                val ex = requestFailure(errorCode, errorMessage)
+                statsDeferred.completeExceptionally(ex)
+                close(ex)
             }
 
             override fun onConsentRequired(consentIntent: Intent) {
@@ -427,53 +495,127 @@ class BindXClient(
         val readerJob = launch(Dispatchers.IO) {
             var accumulatedTokens = 0
             var receivedComplete = false
+            var isFramed = false
             try {
-                TokenPipeHelper.openInputStream(pfd).use { inputStream ->
-                    while (true) {
-                        val frame = try {
-                            TokenPipeHelper.readNextFrame(inputStream)
-                        } catch (e: Exception) {
-                            throw BindXException(
-                                BindXError.ERROR_PIPE_TRUNCATED,
-                                "Pipe read error before completion: ${e.message}"
-                            )
-                        } ?: break
+                val bis = BufferedInputStream(TokenPipeHelper.openInputStream(pfd))
+                bis.use { inputStream ->
+                    bis.mark(5)
+                    val b0 = bis.read()
+                    if (b0 != -1) {
+                        val b1 = bis.read()
+                        val b2 = bis.read()
+                        val b3 = bis.read()
+                        val tag = bis.read()
+                        bis.reset()
+                        if (b0 == 0 && b1 == 0 && tag in 1..4) {
+                            isFramed = true
+                        }
+                    }
 
-                        when (frame) {
-                            is TokenFrame.Chunk -> {
-                                accumulatedTokens++
-                                trySend(InferenceEvent.Token(frame.text))
-                            }
-                            is TokenFrame.Flush -> {
-                                // Frame boundary flush
-                            }
-                            is TokenFrame.Complete -> {
-                                receivedComplete = true
-                                if (accumulatedTokens != frame.completionTokens) {
-                                    throw BindXException(
-                                        BindXError.ERROR_PIPE_TRUNCATED,
-                                        "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
-                                    )
+                    if (isFramed) {
+                        while (true) {
+                            val frame = try {
+                                TokenPipeHelper.readNextFrame(inputStream)
+                            } catch (e: Exception) {
+                                throw BindXException(
+                                    BindXError.ERROR_PIPE_TRUNCATED,
+                                    "Pipe read error before completion: ${e.message}"
+                                )
+                            } ?: break
+
+                            when (frame) {
+                                is TokenFrame.Chunk -> {
+                                    accumulatedTokens++
+                                    trySend(InferenceEvent.Token(frame.text))
                                 }
-                                isTerminal.set(true)
-                                trySend(InferenceEvent.Complete(frame.finishReason, frame.promptTokens, frame.completionTokens, frame.durationMs))
-                                close()
-                                return@use
+                                is TokenFrame.Flush -> {
+                                    // Frame boundary flush
+                                }
+                                is TokenFrame.Complete -> {
+                                    receivedComplete = true
+                                    if (accumulatedTokens != frame.completionTokens) {
+                                        throw BindXException(
+                                            BindXError.ERROR_PIPE_TRUNCATED,
+                                            "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
+                                        )
+                                    }
+                                    val synthStats = InferenceStats(
+                                        finishReason = frame.finishReason,
+                                        promptTokens = frame.promptTokens,
+                                        completionTokens = frame.completionTokens,
+                                        durationMs = frame.durationMs
+                                    )
+                                    statsDeferred.complete(synthStats)
+                                    isTerminal.set(true)
+                                    trySend(
+                                        InferenceEvent.Complete(
+                                            finishReason = frame.finishReason,
+                                            promptTokens = frame.promptTokens,
+                                            completionTokens = frame.completionTokens,
+                                            durationMs = frame.durationMs,
+                                            stats = synthStats
+                                        )
+                                    )
+                                    close()
+                                    return@use
+                                }
+                                is TokenFrame.Error -> {
+                                    isTerminal.set(true)
+                                    trySend(InferenceEvent.Error(frame.errorCode, frame.errorMessage))
+                                    val ex = requestFailure(frame.errorCode, frame.errorMessage)
+                                    statsDeferred.completeExceptionally(ex)
+                                    close(ex)
+                                    return@use
+                                }
                             }
-                            is TokenFrame.Error -> {
-                                isTerminal.set(true)
-                                trySend(InferenceEvent.Error(frame.errorCode, frame.errorMessage))
-                                close(requestFailure(frame.errorCode, frame.errorMessage))
-                                return@use
-                            }
+                        }
+                    } else {
+                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
+                        val buf = ByteArray(4096)
+                        while (true) {
+                            val read = inputStream.read(buf)
+                            if (read == -1) break
+                            val text = String(buf, 0, read, Charsets.UTF_8)
+                            accumulatedTokens++
+                            trySend(InferenceEvent.Token(text))
                         }
                     }
                 }
-                if (!receivedComplete && !isTerminal.get()) {
+
+                if (isFramed && !receivedComplete && !isTerminal.get()) {
                     throw BindXException(
                         BindXError.ERROR_PIPE_TRUNCATED,
                         "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
                     )
+                }
+
+                if (!isFramed && !isTerminal.get()) {
+                    val stats = try {
+                        withTimeoutOrNull(500L) {
+                            statsDeferred.await()
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (stats == null) {
+                        if (!isTerminal.get()) {
+                            val detail = "Inference worker process died (pipe EOF without AIDL onComplete)"
+                            trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
+                            throw WorkerCrashedException(detail)
+                        }
+                    } else {
+                        isTerminal.set(true)
+                        trySend(
+                            InferenceEvent.Complete(
+                                finishReason = stats.finishReason,
+                                promptTokens = stats.promptTokens,
+                                completionTokens = stats.completionTokens,
+                                durationMs = stats.durationMs,
+                                stats = stats
+                            )
+                        )
+                        close()
+                    }
                 }
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)

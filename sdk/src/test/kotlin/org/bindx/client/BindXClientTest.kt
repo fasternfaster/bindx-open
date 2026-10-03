@@ -414,4 +414,92 @@ class BindXClientTest {
 
         verify { mockService.cancelInference(requestSlot.captured.requestId) }
     }
+
+    @Test
+    fun testRawPayloadStreamWithOutOfBandAidlCompletion() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+        val expectedStats = org.bindx.core.InferenceStats(
+            finishReason = "STOP",
+            promptTokens = 10,
+            completionTokens = 2,
+            durationMs = 250L,
+            loadMs = 80L,
+            ttftMs = 30L,
+            isColdLoad = true,
+        )
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                // Lane 2: Raw payload bytes without 0x01-0x04 headers (GAP-IPC-01)
+                writer.writeRaw("Pure raw payload ")
+                writer.writeRaw("tokens")
+                // Native POSIX EOF: close write descriptor
+                writer.close()
+                // Lane 1 AIDL: Out-of-band completion metrics
+                callbackSlot.captured.onComplete(expectedStats)
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val req = InferenceRequest(requestId = "r-raw", prompt = "Hello")
+        client.streamEvents(req).test {
+            var text = ""
+            while (true) {
+                val item = awaitItem()
+                if (item is InferenceEvent.Token) {
+                    text += item.text
+                } else if (item is InferenceEvent.Complete) {
+                    assertEquals("Pure raw payload tokens", text)
+                    assertEquals("STOP", item.finishReason)
+                    assertEquals(10, item.promptTokens)
+                    assertEquals(2, item.completionTokens)
+                    assertEquals(250L, item.durationMs)
+                    assertEquals(expectedStats, item.stats)
+                    break
+                }
+            }
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun testRawPayloadPipeEofWithoutAidlCompletionTriggersWorkerCrash() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeRaw("Incomplete generation")
+                // Dies abruptly without calling onComplete or onError
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val req = InferenceRequest(requestId = "r-crash", prompt = "Hello")
+        client.streamEvents(req).test {
+            val item = awaitItem()
+            assertTrue(item is InferenceEvent.Token)
+            val errItem = awaitItem()
+            assertTrue(errItem is InferenceEvent.Error)
+            assertEquals(org.bindx.core.BindXError.ERROR_WORKER_CRASHED, (errItem as InferenceEvent.Error).code)
+            val ex = awaitError()
+            assertTrue(ex is WorkerCrashedException)
+        }
+    }
 }

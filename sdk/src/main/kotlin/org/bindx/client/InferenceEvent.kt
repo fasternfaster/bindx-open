@@ -2,6 +2,7 @@ package org.bindx.client
 
 import android.content.Intent
 import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceStats
 
 enum class ClientOptimizationTier {
     FULLY_ACCELERATED,    // Tier 1: Hexagon HTP NPU
@@ -64,8 +65,28 @@ sealed class InferenceEvent {
         val finishReason: String,
         val promptTokens: Int,
         val completionTokens: Int,
-        val durationMs: Long = 0L
-    ) : InferenceEvent()
+        val durationMs: Long = 0L,
+        val stats: InferenceStats? = null
+    ) : InferenceEvent() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is Complete) return false
+            if (finishReason != other.finishReason) return false
+            if (promptTokens != other.promptTokens) return false
+            if (completionTokens != other.completionTokens) return false
+            if (durationMs != other.durationMs) return false
+            if (stats != null && other.stats != null && stats != other.stats) return false
+            return true
+        }
+
+        override fun hashCode(): Int {
+            var result = finishReason.hashCode()
+            result = 31 * result + promptTokens
+            result = 31 * result + completionTokens
+            result = 31 * result + durationMs.hashCode()
+            return result
+        }
+    }
 
     /** Inference failed with an error code and message. */
     data class Error(val code: Int, val message: String) : InferenceEvent()

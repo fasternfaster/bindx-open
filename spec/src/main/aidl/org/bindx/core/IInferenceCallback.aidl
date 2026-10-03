@@ -2,10 +2,11 @@ package org.bindx.core;
 
 import android.content.Intent;
 import org.bindx.core.InferenceAck;
+import org.bindx.core.InferenceStats;
 
 oneway interface IInferenceCallback {
     void onRoutingDecided(String route);
-    void onComplete(String finishReason, int promptTokens, int completionTokens);
+    void onComplete(in InferenceStats stats);
     void onError(int errorCode, String errorMessage);
     void onConsentRequired(in Intent consentIntent);
     /** Asked!=provided acknowledgement (params clamped, Important! override, or model/tier substitution). */
