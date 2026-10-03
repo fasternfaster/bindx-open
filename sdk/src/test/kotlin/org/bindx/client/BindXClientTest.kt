@@ -324,8 +324,9 @@ class BindXClientTest {
         every {
             mockService.startAudioStream(capture(requestSlot), capture(callbackSlot))
         } answers {
-            // Ready
+            org.bindx.core.AudioRingMemoryHelper.createRegion()
         }
+        every { mockService.advanceAudioWritePointer(any(), any()) } answers {}
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
         clientConstructor.isAccessible = true
@@ -342,7 +343,7 @@ class BindXClientTest {
             awaitComplete()
         }
 
-        verify { mockService.streamAudioChunk(requestSlot.captured.requestId, chunk) }
+        verify { mockService.advanceAudioWritePointer(requestSlot.captured.requestId, 320L) }
         verify(atLeast = 1) { mockService.endAudioStream(requestSlot.captured.requestId) }
     }
 
@@ -355,6 +356,7 @@ class BindXClientTest {
             mockService.startAudioStream(any(), capture(callbackSlot))
         } answers {
             callbackSlot.captured.onError(500, "STT recognition failure")
+            org.bindx.core.AudioRingMemoryHelper.createRegion()
         }
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
@@ -376,8 +378,9 @@ class BindXClientTest {
         every {
             mockService.startAudioStream(any(), capture(callbackSlot))
         } answers {
-            // Ready
+            org.bindx.core.AudioRingMemoryHelper.createRegion()
         }
+        every { mockService.advanceAudioWritePointer(any(), any()) } answers {}
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
         clientConstructor.isAccessible = true
@@ -401,8 +404,9 @@ class BindXClientTest {
         every {
             mockService.startAudioStream(capture(requestSlot), any())
         } answers {
-            // keep running
+            org.bindx.core.AudioRingMemoryHelper.createRegion()
         }
+        every { mockService.advanceAudioWritePointer(any(), any()) } answers {}
 
         val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
         clientConstructor.isAccessible = true

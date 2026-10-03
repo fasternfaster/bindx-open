@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import org.bindx.core.AudioChunk
+import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
 import org.bindx.core.IAudioStreamCallback
@@ -680,17 +681,45 @@ class BindXClient(
             }
         }
 
-        try {
+        val audioMemory = try {
             service.startAudioStream(request, callback)
         } catch (e: Exception) {
             close(e)
             return@callbackFlow
         }
+        if (audioMemory == null) {
+            close(requestFailure(BindXError.ERROR_INTERNAL, "Failed to allocate audio SharedMemory ring buffer"))
+            return@callbackFlow
+        }
+        val mapped = try {
+            AudioRingMemoryHelper.mapReadWrite(audioMemory)
+        } catch (e: Exception) {
+            AudioRingMemoryHelper.discard(audioMemory)
+            close(e)
+            return@callbackFlow
+        }
+
+        val cleanedUp = AtomicBoolean(false)
+        val cleanupMemory = {
+            if (cleanedUp.compareAndSet(false, true)) {
+                try { mapped.close() } catch (_: Exception) {}
+                AudioRingMemoryHelper.discard(audioMemory)
+            }
+        }
 
         val chunkJob = launch {
             try {
+                var bytesWritten = 0L
                 chunks.collect { chunk ->
-                    service.streamAudioChunk(request.requestId, chunk)
+                    val pcm = chunk.pcmData
+                    if (pcm.isNotEmpty()) {
+                        bytesWritten = AudioRingMemoryHelper.writeCircular(
+                            buffer = mapped.byteBuffer,
+                            pcmData = pcm,
+                            writeOffset = bytesWritten,
+                        )
+                        service.advanceAudioWritePointer(request.requestId, bytesWritten)
+                    }
                     if (chunk.isLast) {
                         service.endAudioStream(request.requestId)
                     }
@@ -701,11 +730,14 @@ class BindXClient(
                     service.cancelInference(request.requestId)
                 } catch (_: Exception) {}
                 close(e)
+            } finally {
+                cleanupMemory()
             }
         }
 
         awaitClose {
             chunkJob.cancel()
+            cleanupMemory()
             if (!isTerminal.get()) {
                 try {
                     service.cancelInference(request.requestId)
@@ -767,17 +799,45 @@ class BindXClient(
             }
         }
 
-        try {
+        val audioMemory = try {
             service.startAudioStream(request, callback)
         } catch (e: Exception) {
             close(e)
             return@callbackFlow
         }
+        if (audioMemory == null) {
+            close(requestFailure(BindXError.ERROR_INTERNAL, "Failed to allocate audio SharedMemory ring buffer"))
+            return@callbackFlow
+        }
+        val mapped = try {
+            AudioRingMemoryHelper.mapReadWrite(audioMemory)
+        } catch (e: Exception) {
+            AudioRingMemoryHelper.discard(audioMemory)
+            close(e)
+            return@callbackFlow
+        }
+
+        val cleanedUp = AtomicBoolean(false)
+        val cleanupMemory = {
+            if (cleanedUp.compareAndSet(false, true)) {
+                try { mapped.close() } catch (_: Exception) {}
+                AudioRingMemoryHelper.discard(audioMemory)
+            }
+        }
 
         val chunkJob = launch {
             try {
+                var bytesWritten = 0L
                 chunks.collect { chunk ->
-                    service.streamAudioChunk(request.requestId, chunk)
+                    val pcm = chunk.pcmData
+                    if (pcm.isNotEmpty()) {
+                        bytesWritten = AudioRingMemoryHelper.writeCircular(
+                            buffer = mapped.byteBuffer,
+                            pcmData = pcm,
+                            writeOffset = bytesWritten,
+                        )
+                        service.advanceAudioWritePointer(request.requestId, bytesWritten)
+                    }
                     if (chunk.isLast) {
                         service.endAudioStream(request.requestId)
                     }
@@ -788,11 +848,14 @@ class BindXClient(
                     service.cancelInference(request.requestId)
                 } catch (_: Exception) {}
                 close(e)
+            } finally {
+                cleanupMemory()
             }
         }
 
         awaitClose {
             chunkJob.cancel()
+            cleanupMemory()
             if (!isTerminal.get()) {
                 try {
                     service.cancelInference(request.requestId)

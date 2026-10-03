@@ -3,7 +3,7 @@ package org.bindx.core;
 import android.os.ParcelFileDescriptor;
 import org.bindx.core.InferenceRequest;
 import org.bindx.core.IInferenceCallback;
-import org.bindx.core.AudioChunk;
+import android.os.SharedMemory;
 import org.bindx.core.IAudioStreamCallback;
 
 interface IBindXService {
@@ -40,14 +40,15 @@ interface IBindXService {
     );
 
     /**
-     * Start a real-time streaming audio recognition session (Lane 4: Audio Chunk Lane - IPC-04.1).
+     * Start a real-time streaming audio recognition session (Lane 4: SharedMemory Ring Buffer - IPC-04.1).
+     * Allocates and returns a circular SharedMemory ring buffer (~64 KB) mapped read/write.
      */
-    void startAudioStream(in InferenceRequest request, in IAudioStreamCallback callback);
+    SharedMemory startAudioStream(in InferenceRequest request, in IAudioStreamCallback callback);
 
     /**
-     * Stream a sliding 16 kHz 16-bit PCM audio chunk to the active audio session.
+     * Advance the circular audio write pointer after copying PCM bytes into the shared ring buffer.
      */
-    oneway void streamAudioChunk(String requestId, in AudioChunk chunk);
+    oneway void advanceAudioWritePointer(String requestId, long bytesWritten);
 
     /**
      * Mark end of audio input for the given audio session to trigger final endpointing.
