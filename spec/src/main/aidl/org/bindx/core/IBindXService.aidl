@@ -8,6 +8,13 @@ import org.bindx.core.IAudioStreamCallback;
 
 interface IBindXService {
     int getServiceVersion();
+    
+    /**
+     * Upfront session scoping handshake (SEC-03 / GAP-SEC-01).
+     * Declares the full set of required capabilities upfront during connection.
+     */
+    void registerSession(in List<String> requestedModalities);
+
     boolean hasCapability(String modality, String minTier);
     String getAvailableModelsJson(String modality);
     

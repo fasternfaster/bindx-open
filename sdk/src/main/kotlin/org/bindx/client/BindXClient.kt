@@ -766,10 +766,11 @@ class BindXClient(
         }
 
         /**
-         * Connects to the local BindX Model Binder daemon.
+         * Connects to the local BindX Model Binder daemon with upfront multi-modality scoping (SEC-03).
          */
         fun connect(
             context: Context,
+            requestedModalities: Set<String>,
             onReady: (BindXClient) -> Unit,
             onError: ((Throwable) -> Unit)? = null
         ): ServiceConnection? {
@@ -785,7 +786,7 @@ class BindXClient(
                     }
                     val aidlService = IBindXService.Stub.asInterface(binder)
                     try {
-                        aidlService.serviceVersion
+                        aidlService.registerSession(requestedModalities.toList())
                     } catch (_: Exception) {}
                     onReady(BindXClient(context.applicationContext, aidlService))
                 }
