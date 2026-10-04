@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FrameMemoryHelper {
     const val REGION_NAME = "bindx_frame"
     const val FORMAT_RGBA_8888 = 1
+    const val FORMAT_JPEG = 2
     const val HEADER_BYTES = 20
     const val MAX_WIDTH = 3840
     const val MAX_HEIGHT = 2160
@@ -38,6 +39,10 @@ object FrameMemoryHelper {
         return HEADER_BYTES + width * height * 4
     }
 
+    fun compressedRegionSize(bytesLength: Int): Int {
+        return HEADER_BYTES + bytesLength
+    }
+
     /**
      * Copies [rgba] (remaining bytes, RGBA_8888) into a read-only shared region and returns
      * a request that carries it. The text prompt stays in the parcel.
@@ -50,13 +55,47 @@ object FrameMemoryHelper {
         }
         val memory = openRegion(regionSize(width, height))
         try {
-            writeRegion(memory, rgba, width, height)
+            writeRegion(memory, rgba, width, height, FORMAT_RGBA_8888)
         } catch (e: Exception) {
             discard(memory)
             throw e
         }
         return request.copy(frameMemory = memory)
     }
+
+    /**
+     * Copies compressed image bytes (e.g. JPEG) into a read-only shared region and returns
+     * a request carrying the frame.
+     */
+    fun attachCompressed(
+        request: InferenceRequest,
+        compressedBytes: ByteBuffer,
+        width: Int,
+        height: Int,
+        format: Int = FORMAT_JPEG,
+    ): InferenceRequest {
+        validateDimensions(width, height)
+        val dataSize = compressedBytes.remaining()
+        if (dataSize <= 0) {
+            throw IllegalArgumentException("Compressed byte count must be positive")
+        }
+        val memory = openRegion(compressedRegionSize(dataSize))
+        try {
+            writeRegion(memory, compressedBytes, width, height, format)
+        } catch (e: Exception) {
+            discard(memory)
+            throw e
+        }
+        return request.copy(frameMemory = memory)
+    }
+
+    fun attachCompressed(
+        request: InferenceRequest,
+        compressedBytes: ByteArray,
+        width: Int,
+        height: Int,
+        format: Int = FORMAT_JPEG,
+    ): InferenceRequest = attachCompressed(request, ByteBuffer.wrap(compressedBytes), width, height, format)
 
     /**
      * Maps [memory] read-only. [MappedFrame.pixels] is a direct buffer of the RGBA bytes.
@@ -115,10 +154,16 @@ object FrameMemoryHelper {
         return marker
     }
 
-    private fun writeRegion(memory: SharedMemory, rgba: ByteBuffer, width: Int, height: Int) {
+    private fun writeRegion(
+        memory: SharedMemory,
+        payload: ByteBuffer,
+        width: Int,
+        height: Int,
+        format: Int = FORMAT_RGBA_8888,
+    ) {
         val jvm = jvmBytes[memory]
         if (jvm != null) {
-            encode(jvm, rgba, width, height)
+            encode(jvm, payload, width, height, format)
             return
         }
         val mapped = try {
@@ -127,7 +172,7 @@ object FrameMemoryHelper {
             throw IllegalStateException("mapReadWrite failed: ${e.message}", e)
         } ?: throw IllegalStateException("mapReadWrite returned null")
         try {
-            encode(mapped, rgba, width, height)
+            encode(mapped, payload, width, height, format)
         } finally {
             SharedMemory.unmap(mapped)
         }
@@ -136,15 +181,22 @@ object FrameMemoryHelper {
         }
     }
 
-    private fun encode(dest: ByteBuffer, rgba: ByteBuffer, width: Int, height: Int) {
+    private fun encode(
+        dest: ByteBuffer,
+        payload: ByteBuffer,
+        width: Int,
+        height: Int,
+        format: Int = FORMAT_RGBA_8888,
+    ) {
         dest.clear()
         dest.order(ByteOrder.BIG_ENDIAN)
         dest.putInt(MAGIC)
         dest.putInt(width)
         dest.putInt(height)
-        dest.putInt(width * 4)
-        dest.putInt(FORMAT_RGBA_8888)
-        val src = rgba.duplicate()
+        val stride = if (format == FORMAT_RGBA_8888) width * 4 else payload.remaining()
+        dest.putInt(stride)
+        dest.putInt(format)
+        val src = payload.duplicate()
         dest.put(src)
         dest.flip()
     }
@@ -157,23 +209,27 @@ object FrameMemoryHelper {
             val height = buf.int
             val stride = buf.int
             val format = buf.int
-            if (format != FORMAT_RGBA_8888) {
+            validateDimensions(width, height)
+            val dataBytes = if (format == FORMAT_RGBA_8888) {
+                val pixelBytes = width * height * 4
+                if (stride != pixelBytes / height) {
+                    throw IllegalStateException("Unexpected stride $stride")
+                }
+                pixelBytes
+            } else if (format == FORMAT_JPEG) {
+                stride
+            } else {
                 throw IllegalStateException("Unsupported frame format $format")
             }
-            validateDimensions(width, height)
-            val pixelBytes = width * height * 4
-            if (stride != pixelBytes / height) {
-                throw IllegalStateException("Unexpected stride $stride")
-            }
-            if (buf.remaining() < pixelBytes) {
-                throw IllegalStateException("Truncated frame: ${buf.remaining()} < $pixelBytes")
+            if (buf.remaining() < dataBytes) {
+                throw IllegalStateException("Truncated frame: ${buf.remaining()} < $dataBytes")
             }
             val pixels = buf.slice()
-            pixels.limit(pixelBytes)
+            pixels.limit(dataBytes)
             if (!pixels.isDirect || pixels.hasArray()) {
                 throw IllegalStateException("frame pixels are on the Java heap")
             }
-            return MappedFrame(width, height, pixels, release)
+            return MappedFrame(width, height, pixels, format, release)
         } catch (e: Exception) {
             try {
                 release()
@@ -195,8 +251,16 @@ object FrameMemoryHelper {
         val width: Int,
         val height: Int,
         val pixels: ByteBuffer,
+        val format: Int = FORMAT_RGBA_8888,
         private val release: () -> Unit
     ) : Closeable {
+        constructor(
+            width: Int,
+            height: Int,
+            pixels: ByteBuffer,
+            release: () -> Unit
+        ) : this(width, height, pixels, FORMAT_RGBA_8888, release)
+
         private val closed = AtomicBoolean(false)
 
         override fun close() {

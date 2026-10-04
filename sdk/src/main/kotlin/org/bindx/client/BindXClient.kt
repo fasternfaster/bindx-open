@@ -58,7 +58,8 @@ data class DiscoveredModel(
     val sttMode: String = "",
     val contextWindow: Int = 0,
     val format: String = "",
-    val modalitiesCsv: String = ""
+    val modalitiesCsv: String = "",
+    val maxImageEdge: Int = 1024
 )
 
 /**
@@ -886,7 +887,8 @@ class BindXClient(
                         sttMode = obj.optString("sttMode", ""),
                         contextWindow = obj.optInt("contextWindow", 0),
                         format = obj.optString("format", ""),
-                        modalitiesCsv = obj.optString("modalitiesCsv", "")
+                        modalitiesCsv = obj.optString("modalitiesCsv", ""),
+                        maxImageEdge = obj.optInt("maxImageEdge", 1024)
                     )
                 )
             }
