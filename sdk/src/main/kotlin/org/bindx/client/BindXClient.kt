@@ -24,6 +24,7 @@ import org.bindx.core.ModelTier
 import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -232,7 +233,7 @@ class BindXClient(
                             when (frame) {
                                 is TokenFrame.Chunk -> {
                                     accumulatedTokens++
-                                    trySend(frame.text)
+                                    this@callbackFlow.send(frame.text)
                                 }
                                 is TokenFrame.Flush -> {
                                     // UI frame sync marker
@@ -268,13 +269,13 @@ class BindXClient(
                         }
                     } else {
                         // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
-                        val buf = ByteArray(4096)
+                        val buf = ByteArray(16384)
                         while (true) {
                             val read = inputStream.read(buf)
                             if (read == -1) break
                             val text = String(buf, 0, read, Charsets.UTF_8)
                             accumulatedTokens++
-                            trySend(text)
+                            this@callbackFlow.send(text)
                         }
                     }
                 }
@@ -305,6 +306,8 @@ class BindXClient(
                         close()
                     }
                 }
+            } catch (e: CancellationException) {
+                // Flow cancelled by consumer; exit cleanly without marking terminal error
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)
                 close(daemonTerminated("Daemon terminated during inference: ${e.message}"))
@@ -528,7 +531,7 @@ class BindXClient(
                             when (frame) {
                                 is TokenFrame.Chunk -> {
                                     accumulatedTokens++
-                                    trySend(InferenceEvent.Token(frame.text))
+                                    this@callbackFlow.send(InferenceEvent.Token(frame.text))
                                 }
                                 is TokenFrame.Flush -> {
                                     // Frame boundary flush
@@ -573,13 +576,13 @@ class BindXClient(
                         }
                     } else {
                         // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
-                        val buf = ByteArray(4096)
+                        val buf = ByteArray(16384)
                         while (true) {
                             val read = inputStream.read(buf)
                             if (read == -1) break
                             val text = String(buf, 0, read, Charsets.UTF_8)
                             accumulatedTokens++
-                            trySend(InferenceEvent.Token(text))
+                            this@callbackFlow.send(InferenceEvent.Token(text))
                         }
                     }
                 }
@@ -619,6 +622,8 @@ class BindXClient(
                         close()
                     }
                 }
+            } catch (e: CancellationException) {
+                // Flow cancelled by consumer; exit cleanly without marking terminal error
             } catch (e: DeadObjectException) {
                 isTerminal.set(true)
                 val detail = "Daemon terminated during inference: ${e.message}"
