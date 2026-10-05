@@ -60,4 +60,34 @@ class FrameMemoryHelperTest {
             assertEquals(16, frame.pixels.remaining())
         }
     }
+
+    @Test
+    fun testMapWithoutDiscard() {
+        val rgba = ByteBuffer.allocateDirect(16)
+        for (i in 0 until 16) rgba.put(i.toByte())
+        rgba.flip()
+
+        val req = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            prompt = "persist frame test",
+            modality = Modality.VISION,
+        )
+
+        val attached = FrameMemoryHelper.attach(req, rgba, 2, 2)
+        val memory = attached.frameMemory!!
+
+        // First map with closeOnRelease = false preserves region
+        FrameMemoryHelper.map(memory, closeOnRelease = false).use { frame1 ->
+            assertEquals(2, frame1.width)
+            assertEquals(2, frame1.height)
+            assertEquals(16, frame1.pixels.remaining())
+        }
+
+        // Second map succeeds because memory was not discarded
+        FrameMemoryHelper.map(memory, closeOnRelease = true).use { frame2 ->
+            assertEquals(2, frame2.width)
+            assertEquals(2, frame2.height)
+            assertEquals(16, frame2.pixels.remaining())
+        }
+    }
 }

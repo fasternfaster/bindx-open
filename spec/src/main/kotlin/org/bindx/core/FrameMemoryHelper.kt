@@ -99,16 +99,17 @@ object FrameMemoryHelper {
 
     /**
      * Maps [memory] read-only. [MappedFrame.pixels] is a direct buffer of the RGBA bytes.
-     * Caller closes the frame, which unmaps and closes the region.
+     * When [closeOnRelease] is true (default), closing the frame unmaps and closes the region.
+     * When false, closing the frame only unmaps the buffer and preserves [memory] for subsequent use.
      */
-    fun map(memory: SharedMemory): MappedFrame {
+    fun map(memory: SharedMemory, closeOnRelease: Boolean = true): MappedFrame {
         val jvm = jvmBytes[memory]
         if (jvm != null) {
             val view = jvm.asReadOnlyBuffer()
             view.order(ByteOrder.BIG_ENDIAN)
             view.position(0)
             view.limit(jvm.limit())
-            return decode(view) { discard(memory) }
+            return decode(view) { if (closeOnRelease) discard(memory) }
         }
         val mapped = try {
             memory.mapReadOnly()
@@ -122,7 +123,7 @@ object FrameMemoryHelper {
         mapped.order(ByteOrder.BIG_ENDIAN)
         return decode(mapped) {
             SharedMemory.unmap(mapped)
-            discard(memory)
+            if (closeOnRelease) discard(memory)
         }
     }
 
