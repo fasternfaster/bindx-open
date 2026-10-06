@@ -54,6 +54,9 @@ object TokenPipeHelper {
     const val TAG_COMPLETE: Byte = 0x03
     const val TAG_ERROR: Byte = 0x04
 
+    /** Hard cap on framed payload+tag size to avoid OOM on desynced / garbage length fields. */
+    const val MAX_FRAME_LENGTH: Int = 16 * 1024 * 1024
+
     private val jvmPipes = Collections.synchronizedMap(IdentityHashMap<ParcelFileDescriptor, Pair<InputStream, OutputStream>>())
 
     /**
@@ -123,6 +126,11 @@ object TokenPipeHelper {
         }
         if (frameLength < 1) {
             throw IOException("Invalid wire frame length: $frameLength")
+        }
+        if (frameLength > MAX_FRAME_LENGTH) {
+            throw IOException(
+                "Wire frame length exceeds limit: $frameLength > $MAX_FRAME_LENGTH"
+            )
         }
         val tag = dis.readByte()
         val payloadLen = frameLength - 1

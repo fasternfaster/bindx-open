@@ -39,6 +39,7 @@ import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
 import java.io.BufferedInputStream
+import java.io.InputStreamReader
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -268,12 +269,15 @@ class BindXClient(
                             }
                         }
                     } else {
-                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
-                        val buf = ByteArray(16384)
+                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3).
+                        // Stateful UTF-8 decode: a read() boundary can split a multi-byte
+                        // character (e.g. "…" in diffusion progress, emoji in LLM text).
+                        val reader = InputStreamReader(inputStream, Charsets.UTF_8)
+                        val buf = CharArray(16384)
                         while (true) {
-                            val read = inputStream.read(buf)
+                            val read = reader.read(buf)
                             if (read == -1) break
-                            val text = String(buf, 0, read, Charsets.UTF_8)
+                            val text = String(buf, 0, read)
                             accumulatedTokens++
                             this@callbackFlow.send(text)
                         }
@@ -575,12 +579,17 @@ class BindXClient(
                             }
                         }
                     } else {
-                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3)
-                        val buf = ByteArray(16384)
+                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3).
+                        // Stateful UTF-8 decode: a read() boundary can split a multi-byte
+                        // character. Token = arbitrary stream slice, NOT one worker message;
+                        // consumers needing message boundaries must reassemble (see Spoke
+                        // ImageGenStreamAssembler) until GAP-ENG-02 Phase 2 typed events land.
+                        val reader = InputStreamReader(inputStream, Charsets.UTF_8)
+                        val buf = CharArray(16384)
                         while (true) {
-                            val read = inputStream.read(buf)
+                            val read = reader.read(buf)
                             if (read == -1) break
-                            val text = String(buf, 0, read, Charsets.UTF_8)
+                            val text = String(buf, 0, read)
                             accumulatedTokens++
                             this@callbackFlow.send(InferenceEvent.Token(text))
                         }

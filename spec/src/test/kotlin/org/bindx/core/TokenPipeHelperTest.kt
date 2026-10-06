@@ -9,6 +9,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.IOException
 
 class TokenPipeHelperTest {
@@ -124,5 +125,23 @@ class TokenPipeHelperTest {
 
         val f3 = TokenPipeHelper.readNextFrame(input)
         assertNull(f3)
+    }
+
+    @Test
+    fun testOversizedFrameLengthRejected() {
+        val bos = ByteArrayOutputStream()
+        DataOutputStream(bos).use { dos ->
+            // Mimic desynced raw ASCII misread as a huge BE length.
+            dos.writeInt(TokenPipeHelper.MAX_FRAME_LENGTH + 1)
+            dos.writeByte(TokenPipeHelper.TAG_CHUNK.toInt())
+            dos.write(byteArrayOf(0x41))
+        }
+        val bis = ByteArrayInputStream(bos.toByteArray())
+        try {
+            TokenPipeHelper.readNextFrame(bis)
+            fail("Expected IOException for oversized frame length")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("exceeds limit"))
+        }
     }
 }
