@@ -5,6 +5,12 @@ package org.bindx.client
  */
 sealed class AudioStreamEvent {
     /**
+     * STT worker/model is loaded; the SharedMemory ring will now accept PCM.
+     * Clients must not push mic/chunks before this event (cold-start overrun defense).
+     */
+    data object Ready : AudioStreamEvent()
+
+    /**
      * Intermediate transcribed text tokens emitted with low latency (<250ms).
      */
     data class PartialToken(val text: String) : AudioStreamEvent()

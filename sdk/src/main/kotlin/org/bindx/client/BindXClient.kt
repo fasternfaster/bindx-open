@@ -716,6 +716,7 @@ class BindXClient(
         )
 
         val isTerminal = AtomicBoolean(false)
+        val ready = CompletableDeferred<Unit>()
         val callback = object : IAudioStreamCallback.Stub() {
             override fun onPartialToken(token: String) {
                 trySend(token)
@@ -723,12 +724,18 @@ class BindXClient(
 
             override fun onFinalTranscript(transcript: String) {
                 isTerminal.set(true)
+                ready.complete(Unit)
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
+                ready.complete(Unit)
                 close(requestFailure(errorCode, errorMessage))
+            }
+
+            override fun onReady() {
+                ready.complete(Unit)
             }
         }
 
@@ -760,6 +767,9 @@ class BindXClient(
 
         val chunkJob = launch {
             try {
+                // Do not push PCM until the worker/model signals ready (cold-start ring overrun).
+                ready.await()
+                if (isTerminal.get()) return@launch
                 var bytesWritten = 0L
                 chunks.collect { chunk ->
                     val pcm = chunk.pcmData
@@ -832,6 +842,7 @@ class BindXClient(
         )
     ): Flow<AudioStreamEvent> = callbackFlow {
         val isTerminal = AtomicBoolean(false)
+        val ready = CompletableDeferred<Unit>()
         val callback = object : IAudioStreamCallback.Stub() {
             override fun onPartialToken(token: String) {
                 trySend(AudioStreamEvent.PartialToken(token))
@@ -839,14 +850,22 @@ class BindXClient(
 
             override fun onFinalTranscript(transcript: String) {
                 isTerminal.set(true)
+                ready.complete(Unit)
                 trySend(AudioStreamEvent.FinalTranscript(transcript))
                 close()
             }
 
             override fun onError(errorCode: Int, errorMessage: String) {
                 isTerminal.set(true)
+                ready.complete(Unit)
                 trySend(AudioStreamEvent.Error(errorCode, errorMessage))
                 close(requestFailure(errorCode, errorMessage))
+            }
+
+            override fun onReady() {
+                if (ready.complete(Unit)) {
+                    trySend(AudioStreamEvent.Ready)
+                }
             }
         }
 
@@ -878,6 +897,9 @@ class BindXClient(
 
         val chunkJob = launch {
             try {
+                // Gate chunk writes until STT worker/model is ready (avoids 64KB ring overrun).
+                ready.await()
+                if (isTerminal.get()) return@launch
                 var bytesWritten = 0L
                 chunks.collect { chunk ->
                     val pcm = chunk.pcmData

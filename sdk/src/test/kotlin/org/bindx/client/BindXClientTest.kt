@@ -333,6 +333,7 @@ class BindXClientTest {
         val client = clientConstructor.newInstance(mockContext, mockService)
 
         client.streamAudio(flowOf(chunk)).test {
+            callbackSlot.captured.onReady()
             callbackSlot.captured.onPartialToken("Hello")
             assertEquals("Hello", awaitItem())
 
@@ -387,6 +388,9 @@ class BindXClientTest {
         val client = clientConstructor.newInstance(mockContext, mockService)
 
         client.streamAudioEvents(flowOf(chunk)).test {
+            callbackSlot.captured.onReady()
+            assertEquals(AudioStreamEvent.Ready, awaitItem())
+
             callbackSlot.captured.onPartialToken("Streaming")
             assertEquals(AudioStreamEvent.PartialToken("Streaming"), awaitItem())
 
