@@ -11,6 +11,9 @@ import android.os.IBinder
 import org.bindx.core.AudioChunk
 import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.ExecutionMode
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
@@ -183,6 +186,19 @@ class BindXClient(
             override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
                 // Token-only Flow; lifecycle phases are available via streamEvents().
             }
+
+            override fun onDiffusionProgress(progress: DiffusionProgress) {
+                // Token-only Flow; typed image events are available via streamEvents().
+            }
+
+            override fun onDiffusionPreview(preview: DiffusionPreview) {
+                // Token-only Flow; typed image events are available via streamEvents().
+            }
+
+            override fun onImageGenerated(image: GeneratedImage) {
+                // No consumer on the token-only Flow: release the descriptor now.
+                closeImageFd(image)
+            }
         }
 
         val pfd = try {
@@ -269,9 +285,9 @@ class BindXClient(
                             }
                         }
                     } else {
-                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3).
+                        // Pure payload raw streaming (IPC-02.3).
                         // Stateful UTF-8 decode: a read() boundary can split a multi-byte
-                        // character (e.g. "…" in diffusion progress, emoji in LLM text).
+                        // character (e.g. emoji in LLM text).
                         val reader = InputStreamReader(inputStream, Charsets.UTF_8)
                         val buf = CharArray(16384)
                         while (true) {
@@ -404,6 +420,10 @@ class BindXClient(
     /**
      * Convenience TEXT_TO_IMAGE helper (ENG-05.2.3). Builds [InferenceRequest] with [ImageGenerationParams].
      * Blank/0 image fields are unset so Hub prefs may fill; Important! Hub lock may still override.
+     *
+     * Emits typed image events: [InferenceEvent.DiffusionStep] per step,
+     * sparse [InferenceEvent.PreviewFrame]s, one [InferenceEvent.ImageReady], then
+     * [InferenceEvent.Complete]. No [InferenceEvent.Token]s: Lane 2 is empty for image turns.
      */
     fun generateImage(
         prompt: String,
@@ -474,6 +494,22 @@ class BindXClient(
 
             override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
                 trySend(InferenceEvent.StatusUpdate(statusCode, detailMessage, elapsedMillis))
+            }
+
+            // TEXT_TO_IMAGE progress, previews, and the final image are typed
+            // Lane 1 events. Lane 2 stays empty for image turns (POSIX EOF only).
+            override fun onDiffusionProgress(progress: DiffusionProgress) {
+                trySend(InferenceEvent.DiffusionStep(progress))
+            }
+
+            override fun onDiffusionPreview(preview: DiffusionPreview) {
+                trySend(InferenceEvent.PreviewFrame(preview))
+            }
+
+            override fun onImageGenerated(image: GeneratedImage) {
+                if (trySend(InferenceEvent.ImageReady(image)).isFailure) {
+                    closeImageFd(image)
+                }
             }
         }
 
@@ -579,11 +615,11 @@ class BindXClient(
                             }
                         }
                     } else {
-                        // Pure payload raw streaming (GAP-IPC-01, IPC-02.3).
+                        // Pure payload raw streaming (IPC-02.3).
                         // Stateful UTF-8 decode: a read() boundary can split a multi-byte
-                        // character. Token = arbitrary stream slice, NOT one worker message;
-                        // consumers needing message boundaries must reassemble (see Spoke
-                        // ImageGenStreamAssembler) until GAP-ENG-02 Phase 2 typed events land.
+                        // character. Token = arbitrary stream slice, NOT one worker message.
+                        // TEXT_TO_IMAGE writes nothing here: progress,
+                        // previews, and the final image arrive as typed Lane 1 events.
                         val reader = InputStreamReader(inputStream, Charsets.UTF_8)
                         val buf = CharArray(16384)
                         while (true) {
@@ -1043,6 +1079,13 @@ class BindXClient(
                 return null
             }
             return connection
+        }
+    }
+
+    private fun closeImageFd(image: GeneratedImage) {
+        try {
+            image.imageFd?.close()
+        } catch (_: Exception) {
         }
     }
 

@@ -194,7 +194,7 @@ class TokenPipeWriter(out: OutputStream) : AutoCloseable {
     private val dos = DataOutputStream(out)
 
     /**
-     * Writes raw payload bytes directly to the pipe without wire headers (GAP-IPC-01, IPC-02.3).
+     * Writes raw payload bytes directly to the pipe without wire headers (IPC-02.3).
      */
     fun writeRaw(bytes: ByteArray) {
         rawOut.write(bytes)
@@ -202,7 +202,7 @@ class TokenPipeWriter(out: OutputStream) : AutoCloseable {
     }
 
     /**
-     * Writes raw UTF-8 string directly to the pipe without wire headers (GAP-IPC-01, IPC-02.3).
+     * Writes raw UTF-8 string directly to the pipe without wire headers (IPC-02.3).
      */
     fun writeRaw(text: String) {
         val bytes = text.toByteArray(Charsets.UTF_8)

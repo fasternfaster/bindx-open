@@ -438,7 +438,7 @@ class BindXClientTest {
             val pipe = org.bindx.core.TokenPipeHelper.createPipe()
             val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
             Thread {
-                // Lane 2: Raw payload bytes without 0x01-0x04 headers (GAP-IPC-01)
+                // Lane 2: Raw payload bytes without 0x01-0x04 headers
                 writer.writeRaw("Pure raw payload ")
                 writer.writeRaw("tokens")
                 // Native POSIX EOF: close write descriptor
@@ -504,6 +504,61 @@ class BindXClientTest {
             assertEquals(org.bindx.core.BindXError.ERROR_WORKER_CRASHED, (errItem as InferenceEvent.Error).code)
             val ex = awaitError()
             assertTrue(ex is WorkerCrashedException)
+        }
+    }
+
+    @Test
+    fun testImageTurnDeliversTypedLane1EventsAndEmptyLane2() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+        val progress = org.bindx.core.DiffusionProgress(step = 1, totalSteps = 2, percent = 50, elapsedMillis = 900L)
+        val preview = org.bindx.core.DiffusionPreview(
+            step = 1,
+            totalSteps = 2,
+            width = 512,
+            height = 512,
+            bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02),
+        )
+        val image = org.bindx.core.GeneratedImage(
+            filePath = "/hub/generated_images/img_1.png",
+            width = 512,
+            height = 512,
+            byteSize = 4096L,
+            appliedParams = org.bindx.core.ImageGenerationParams(steps = 2, cfgScale = 7.5f, seed = 7L),
+        )
+        val stats = org.bindx.core.InferenceStats(promptTokens = 3, completionTokens = 4, durationMs = 1200L)
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                val cb = callbackSlot.captured
+                cb.onDiffusionProgress(progress)
+                cb.onDiffusionPreview(preview)
+                cb.onImageGenerated(image)
+                // Image turns write nothing on Lane 2, just POSIX EOF.
+                writer.close()
+                cb.onComplete(stats)
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val req = InferenceRequest(requestId = "r-img", prompt = "a cat", modality = Modality.TEXT_TO_IMAGE)
+        client.streamEvents(req).test {
+            assertEquals(InferenceEvent.DiffusionStep(progress), awaitItem())
+            val frame = awaitItem()
+            assertTrue(frame is InferenceEvent.PreviewFrame)
+            assertEquals(preview, (frame as InferenceEvent.PreviewFrame).preview)
+            assertEquals(InferenceEvent.ImageReady(image), awaitItem())
+            val complete = awaitItem()
+            assertTrue(complete is InferenceEvent.Complete)
+            assertEquals(stats, (complete as InferenceEvent.Complete).stats)
+            awaitComplete()
         }
     }
 }

@@ -1,6 +1,9 @@
 package org.bindx.client
 
 import android.content.Intent
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceStats
 
@@ -106,4 +109,22 @@ sealed class InferenceEvent {
         val detailMessage: String,
         val elapsedMillis: Long,
     ) : InferenceEvent()
+
+    /**
+     * TEXT_TO_IMAGE denoising step completed (ENG-05.2.1).
+     * Out-of-band on Lane 1; image turns put no progress text on Lane 2.
+     */
+    data class DiffusionStep(val progress: DiffusionProgress) : InferenceEvent()
+
+    /**
+     * Intermediate preview frame as raw compressed bytes (ENG-05.2.1).
+     * Decode [DiffusionPreview.bytes] directly (e.g. `BitmapFactory.decodeByteArray`); no Base64.
+     */
+    data class PreviewFrame(val preview: DiffusionPreview) : InferenceEvent()
+
+    /**
+     * Final generated image (ENG-05.2). Arrives before [Complete].
+     * The collector owns [GeneratedImage.imageFd]: copy the bytes it needs, then close it.
+     */
+    data class ImageReady(val image: GeneratedImage) : InferenceEvent()
 }
