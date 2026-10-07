@@ -388,6 +388,12 @@ class BindXClientTest {
         val client = clientConstructor.newInstance(mockContext, mockService)
 
         client.streamAudioEvents(flowOf(chunk)).test {
+            callbackSlot.captured.onStatusUpdate(1, "v=1;modality=STT;modelId=;swapFrom=;swapTo=", 5L)
+            assertEquals(
+                AudioStreamEvent.StatusUpdate(1, "v=1;modality=STT;modelId=;swapFrom=;swapTo=", 5L),
+                awaitItem(),
+            )
+
             callbackSlot.captured.onReady()
             assertEquals(AudioStreamEvent.Ready, awaitItem())
 

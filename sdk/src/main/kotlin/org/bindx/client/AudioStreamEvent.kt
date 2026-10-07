@@ -24,4 +24,15 @@ sealed class AudioStreamEvent {
      * An error occurred during audio stream processing.
      */
     data class Error(val code: Int, val message: String) : AudioStreamEvent()
+
+    /**
+     * IPC-01.2 phase for this stream. [detailMessage] is the =1 detail string.
+     * [elapsedMillis] is milliseconds since the stream started on the daemon.
+     * Parking chrome must use this — never invent LOADING/WARMING/GENERATING from Ready/Partial/Final.
+     */
+    data class StatusUpdate(
+        val statusCode: Int,
+        val detailMessage: String,
+        val elapsedMillis: Long,
+    ) : AudioStreamEvent()
 }

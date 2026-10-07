@@ -737,6 +737,10 @@ class BindXClient(
             override fun onReady() {
                 ready.complete(Unit)
             }
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                // Token-only Flow; lifecycle phases are available via streamAudioEvents().
+            }
         }
 
         val audioMemory = try {
@@ -866,6 +870,10 @@ class BindXClient(
                 if (ready.complete(Unit)) {
                     trySend(AudioStreamEvent.Ready)
                 }
+            }
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                trySend(AudioStreamEvent.StatusUpdate(statusCode, detailMessage, elapsedMillis))
             }
         }
 
