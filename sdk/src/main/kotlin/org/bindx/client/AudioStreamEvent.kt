@@ -28,7 +28,8 @@ sealed class AudioStreamEvent {
     /**
      * IPC-01.2 phase for this stream. [detailMessage] is the =1 detail string.
      * [elapsedMillis] is milliseconds since the stream started on the daemon.
-     * Parking chrome must use this — never invent LOADING/WARMING/GENERATING from Ready/Partial/Final.
+     * Parking chrome must use this for LOADING/WARMING; never invent those from Ready/Final/mic.
+     * First PartialToken may promote GENERATING when it races ahead of status code 4 (Hub stream deduction).
      */
     data class StatusUpdate(
         val statusCode: Int,
