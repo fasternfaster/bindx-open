@@ -12,6 +12,8 @@ object BindXError {
     const val ERROR_PIPE_TRUNCATED = 508
     const val ERROR_SERVICE_TERMINATED = 509
     const val ERROR_WORKER_CRASHED = 510
+    /** Lane 2 reader kept the pipe open but did not drain it within 5 seconds. */
+    const val ERROR_TIMEOUT = 408
     
     fun getMessage(code: Int): String = when (code) {
         ERROR_UNAUTHORIZED -> "Caller authentication failed or permission revoked."
@@ -24,6 +26,7 @@ object BindXError {
         ERROR_PIPE_TRUNCATED -> "Inference pipe was truncated or token count mismatched."
         ERROR_SERVICE_TERMINATED -> "Inference daemon terminated or disconnected."
         ERROR_WORKER_CRASHED -> "Inference worker process died. The daemon connection is still up."
+        ERROR_TIMEOUT -> "Lane 2 client did not read within the write timeout."
         else -> "An unexpected BindX error occurred (code: $code)."
     }
 }

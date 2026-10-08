@@ -96,6 +96,31 @@ object TokenPipeHelper {
         return ParcelFileDescriptor.AutoCloseOutputStream(pfd)
     }
 
+    /**
+     * Lane 2 writer. Device fds use non-blocking `poll(POLLOUT)` bounded by
+     * [writeTimeoutMs]. JVM pipes keep the write on the caller thread and
+     * close the stream when the same deadline elapses.
+     */
+    fun openWriter(
+        pfd: ParcelFileDescriptor,
+        writeTimeoutMs: Int = LANE2_WRITE_TIMEOUT_MS,
+    ): TokenPipeWriter {
+        val jvm = jvmPipes[pfd]
+        if (jvm != null) {
+            return TokenPipeWriter(jvm.second, JvmStreamSink(jvm.second), writeTimeoutMs)
+        }
+        val fd = try {
+            pfd.fileDescriptor
+        } catch (_: Throwable) {
+            null
+        }
+        val stream = ParcelFileDescriptor.AutoCloseOutputStream(pfd)
+        if (fd != null && fd.valid()) {
+            return TokenPipeWriter(stream, FdSink(fd), writeTimeoutMs)
+        }
+        return TokenPipeWriter(stream, JvmStreamSink(stream), writeTimeoutMs)
+    }
+
     fun closePipe(pfd: ParcelFileDescriptor?) {
         if (pfd == null) return
         val jvm = jvmPipes.remove(pfd)
@@ -189,14 +214,28 @@ object TokenPipeHelper {
 /**
  * Helper class to serialize and write wire frames to an output stream.
  */
-class TokenPipeWriter(out: OutputStream) : AutoCloseable {
+class TokenPipeWriter internal constructor(
+    out: OutputStream,
+    private val pipeSink: Lane2ByteSink?,
+    private val writeTimeoutMs: Int,
+) : AutoCloseable {
+    constructor(out: OutputStream) : this(out, null, LANE2_WRITE_TIMEOUT_MS)
+
     private val rawOut = out
     private val dos = DataOutputStream(out)
 
     /**
      * Writes raw payload bytes directly to the pipe without wire headers (IPC-02.3).
+     * A pipe opened with [TokenPipeHelper.openWriter] aborts after [writeTimeoutMs]
+     * when the reader is not draining.
      */
     fun writeRaw(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        val sink = pipeSink
+        if (sink != null) {
+            sink.writeFully(bytes, 0, bytes.size, writeTimeoutMs)
+            return
+        }
         rawOut.write(bytes)
         rawOut.flush()
     }
