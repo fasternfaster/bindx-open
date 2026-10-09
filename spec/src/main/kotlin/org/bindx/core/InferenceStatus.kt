@@ -12,5 +12,8 @@ object InferenceStatus {
     const val WARMING_UP = 3
     const val GENERATING = 4
 
-    fun isKnown(code: Int): Boolean = code in IDLE..GENERATING
+    /** Repeatable liveness beat. Not a parking phase. */
+    const val WORKER_ALIVE = 5
+
+    fun isKnown(code: Int): Boolean = code in IDLE..WORKER_ALIVE
 }
