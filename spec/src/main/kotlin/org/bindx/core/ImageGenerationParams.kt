@@ -32,11 +32,14 @@ data class ImageGenerationParams(
      * denoising step for Inspector/debug. Default false for performance. OR'd with Hub
      * Model Tuning "Inspect all steps" toggle when resolving.
      */
-    val inspectAllSteps: Boolean = false
+    val inspectAllSteps: Boolean = false,
+    /** Whether the seed was generated randomly because the request or Hub had random selected. */
+    val seedRandom: Boolean = false,
 ) : Parcelable {
     fun hasSteps(): Boolean = steps > 0
     fun hasCfgScale(): Boolean = cfgScale > 0f
     fun hasSeed(): Boolean = seed > 0L
     fun hasNegativePrompt(): Boolean = !negativePrompt.isNullOrBlank()
     fun hasInspectAllSteps(): Boolean = inspectAllSteps
+    fun hasSeedRandom(): Boolean = seedRandom
 }
