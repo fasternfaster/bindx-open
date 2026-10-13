@@ -96,7 +96,7 @@ sealed class InferenceEvent {
 
     /**
      * Hub acknowledged that asked params/model differ from what will actually be used
-     * (clamp, Important! Hub lock, or model/tier substitution). ENG-05.2.3.
+     * (clamp, Important! Hub lock, or model/tier substitution). IMG-01.2.3.
      */
     data class ParamsAcknowledged(val ack: InferenceAck) : InferenceEvent()
 
@@ -111,19 +111,19 @@ sealed class InferenceEvent {
     ) : InferenceEvent()
 
     /**
-     * TEXT_TO_IMAGE denoising step completed (ENG-05.2.1).
+     * TEXT_TO_IMAGE denoising step completed (IMG-01.2.1).
      * Out-of-band on Lane 1; image turns put no progress text on Lane 2.
      */
     data class DiffusionStep(val progress: DiffusionProgress) : InferenceEvent()
 
     /**
-     * Intermediate preview frame as raw compressed bytes (ENG-05.2.1).
+     * Intermediate preview frame as raw compressed bytes (IMG-01.2.1).
      * Decode [DiffusionPreview.bytes] directly (e.g. `BitmapFactory.decodeByteArray`); no Base64.
      */
     data class PreviewFrame(val preview: DiffusionPreview) : InferenceEvent()
 
     /**
-     * Final generated image (ENG-05.2). Arrives before [Complete].
+     * Final generated image (IMG-01.2). Arrives before [Complete].
      * The collector owns [GeneratedImage.imageFd]: copy the bytes it needs, then close it.
      */
     data class ImageReady(val image: GeneratedImage) : InferenceEvent()

@@ -4,14 +4,14 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Nested image-generation / diffusion parameter bag on [InferenceRequest] (ENG-05.2.3).
+ * Nested image-generation / diffusion parameter bag on [InferenceRequest] (IMG-01.2.3).
  * Blank / 0 = unset (Hub prefs / defaults apply). QNN/binary path only for CFG.
  *
  * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt], [inspectAllSteps], [strength].
  * The source image and inpaint mask ride on Lane 3: [InferenceRequest.frameMemory] and
  * [InferenceRequest.maskMemory] (see [FrameMemoryHelper.attachMask], [FrameMemoryHelper.borderMask]).
  *
- * **Future fields (SPEC_ENG ENG-05.2.3 — request flags before Model Tuning UI):**
+ * **Future fields (SPEC_ENG IMG-01.2.3 — request flags before Model Tuning UI):**
  * - `numOutputs` / `numSamples` — batch count (default 1; Hub may clamp)
  * - `initImage` — content URI and/or bytes/Lane-3 pipe for img2img base
  * - `strength` — img2img denoise in (0,1]; ignored without init image
@@ -30,7 +30,7 @@ data class ImageGenerationParams(
     /** Negative prompt. Null or blank = unset. */
     val negativePrompt: String? = null,
     /**
-     * ENG-05.2.1: when true, emit a VAE-decoded preview (or latent dump metadata) for **every**
+     * IMG-01.2.1: when true, emit a VAE-decoded preview (or latent dump metadata) for **every**
      * denoising step for Inspector/debug. Default false for performance. OR'd with Hub
      * Model Tuning "Inspect all steps" toggle when resolving.
      */

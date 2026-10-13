@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ENG-05.2.3: nested param bag sentinels and copy semantics (no Parcel required). */
+/** IMG-01.2.3: nested param bag sentinels and copy semantics (no Parcel required). */
 class InferenceParamBagsTest {
 
     @Test

@@ -6,7 +6,7 @@ import android.os.SharedMemory
 import kotlinx.parcelize.Parcelize
 
 /**
- * Thin IPC request envelope across AIDL Binder (ENG-05.2.3).
+ * Thin IPC request envelope across AIDL Binder (IMG-01.2.3).
  * Modality-specific knobs live in nested [textParams] / [imageParams] bags — not mega-optionals here.
  * For payloads >800KB, prompt is sent via promptPipe (ParcelFileDescriptor pipe)
  * instead of Binder parcel to avoid TransactionTooLargeException.

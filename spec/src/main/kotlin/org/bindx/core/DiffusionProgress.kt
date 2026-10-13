@@ -4,7 +4,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Typed denoising progress for one TEXT_TO_IMAGE step (ENG-05.2.1).
+ * Typed denoising progress for one TEXT_TO_IMAGE step (IMG-01.2.1).
  * Delivered out-of-band via [IInferenceCallback.onDiffusionProgress] over Lane 1 AIDL.
  * Lane 2 carries no progress text or wire tags for image turns.
  */

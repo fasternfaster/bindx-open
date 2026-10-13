@@ -23,17 +23,17 @@ oneway interface IInferenceCallback {
      */
     void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     /**
-     * ENG-05.2.1: one completed TEXT_TO_IMAGE denoising step.
+     * IMG-01.2.1: one completed TEXT_TO_IMAGE denoising step.
      * Image turns write nothing on Lane 2; progress arrives only here.
      */
     void onDiffusionProgress(in DiffusionProgress progress);
     /**
-     * ENG-05.2.1: intermediate preview frame (raw JPEG bytes, no Base64).
+     * IMG-01.2.1: intermediate preview frame (raw JPEG bytes, no Base64).
      * Sparse by default; every step when ImageGenerationParams.inspectAllSteps is set.
      */
     void onDiffusionPreview(in DiffusionPreview preview);
     /**
-     * ENG-05.2: final image file. Fires once, before onComplete.
+     * IMG-01.2: final image file. Fires once, before onComplete.
      * image.imageFd (when non-null) is a read-only descriptor the receiver must close.
      */
     void onImageGenerated(in GeneratedImage image);

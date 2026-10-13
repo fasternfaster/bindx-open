@@ -4,7 +4,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Intermediate VAE-decoded preview frame for one denoising step (ENG-05.2.1).
+ * Intermediate VAE-decoded preview frame for one denoising step (IMG-01.2.1).
  * Delivered out-of-band via [IInferenceCallback.onDiffusionPreview] over Lane 1 AIDL as raw
  * compressed bytes (no Base64). Sparse by default (~steps/5); every step when
  * [ImageGenerationParams.inspectAllSteps] is set.

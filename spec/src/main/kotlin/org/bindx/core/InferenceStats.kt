@@ -4,7 +4,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Typed envelope metadata for turn completion (IPC-02.3, SPOKE-03.3).
+ * Typed envelope metadata for turn completion (IPC-02.3, INSP-01.3).
  * Delivered out-of-band via [IInferenceCallback.onComplete] over Lane 1 AIDL.
  */
 @Parcelize

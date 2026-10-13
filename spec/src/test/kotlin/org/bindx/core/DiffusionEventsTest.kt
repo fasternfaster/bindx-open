@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Typed TEXT_TO_IMAGE events (ENG-05.2.1, SPEC_IPC 2.3.1): value semantics (no Parcel required). */
+/** Typed TEXT_TO_IMAGE events (IMG-01.2.1, SPEC_IPC 2.3.1): value semantics (no Parcel required). */
 class DiffusionEventsTest {
 
     @Test

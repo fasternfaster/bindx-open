@@ -4,7 +4,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Nested text-generation parameter bag on [InferenceRequest] (ENG-05.2.3).
+ * Nested text-generation parameter bag on [InferenceRequest] (IMG-01.2.3).
  * Null / unset fields mean "not provided by the app" so Hub resolvers may fill from prefs.
  * Greenfield: not flattened as mega-optionals on the envelope.
  */

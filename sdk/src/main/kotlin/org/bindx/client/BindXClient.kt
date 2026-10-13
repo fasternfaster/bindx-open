@@ -418,7 +418,7 @@ class BindXClient(
 
 
     /**
-     * Convenience TEXT_TO_IMAGE helper (ENG-05.2.3). Builds [InferenceRequest] with [ImageGenerationParams].
+     * Convenience TEXT_TO_IMAGE helper (IMG-01.2.3). Builds [InferenceRequest] with [ImageGenerationParams].
      * Blank/0 image fields are unset so Hub prefs may fill; Important! Hub lock may still override.
      *
      * Emits typed image events: [InferenceEvent.DiffusionStep] per step,

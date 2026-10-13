@@ -4,7 +4,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Two-way asked!=provided acknowledgement (ENG-05.2.3).
+ * Two-way asked!=provided acknowledgement (IMG-01.2.3).
  * Emitted on [IInferenceCallback.onParamsAcknowledged] when Hub clamps, Important!-overrides,
  * or substitutes the model/tier relative to what the app asked for.
  */

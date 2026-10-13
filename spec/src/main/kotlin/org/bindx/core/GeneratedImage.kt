@@ -5,7 +5,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Final TEXT_TO_IMAGE result (ENG-05.2).
+ * Final TEXT_TO_IMAGE result (IMG-01.2).
  * Delivered out-of-band via [IInferenceCallback.onImageGenerated] over Lane 1 AIDL, before
  * [IInferenceCallback.onComplete]. The image is a file on the Hub, never Base64 on Lane 2.
  *
