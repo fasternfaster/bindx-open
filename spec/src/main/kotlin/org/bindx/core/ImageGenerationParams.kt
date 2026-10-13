@@ -7,7 +7,9 @@ import kotlinx.parcelize.Parcelize
  * Nested image-generation / diffusion parameter bag on [InferenceRequest] (ENG-05.2.3).
  * Blank / 0 = unset (Hub prefs / defaults apply). QNN/binary path only for CFG.
  *
- * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt], [inspectAllSteps].
+ * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt], [inspectAllSteps], [strength].
+ * The source image and inpaint mask ride on Lane 3: [InferenceRequest.frameMemory] and
+ * [InferenceRequest.maskMemory] (see [FrameMemoryHelper.attachMask], [FrameMemoryHelper.borderMask]).
  *
  * **Future fields (SPEC_ENG ENG-05.2.3 — request flags before Model Tuning UI):**
  * - `numOutputs` / `numSamples` — batch count (default 1; Hub may clamp)
@@ -35,6 +37,11 @@ data class ImageGenerationParams(
     val inspectAllSteps: Boolean = false,
     /** Whether the seed was generated randomly because the request or Hub had random selected. */
     val seedRandom: Boolean = false,
+    /**
+     * Denoise strength in (0,1] for image-to-image and inpaint with a source image. 0 = unset
+     * (1 = full repaint of the masked region). Ignored without a source image.
+     */
+    val strength: Float = 0f,
 ) : Parcelable {
     fun hasSteps(): Boolean = steps > 0
     fun hasCfgScale(): Boolean = cfgScale > 0f
@@ -42,4 +49,5 @@ data class ImageGenerationParams(
     fun hasNegativePrompt(): Boolean = !negativePrompt.isNullOrBlank()
     fun hasInspectAllSteps(): Boolean = inspectAllSteps
     fun hasSeedRandom(): Boolean = seedRandom
+    fun hasStrength(): Boolean = strength > 0f
 }

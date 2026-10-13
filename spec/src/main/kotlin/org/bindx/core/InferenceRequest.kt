@@ -12,6 +12,8 @@ import kotlinx.parcelize.Parcelize
  * instead of Binder parcel to avoid TransactionTooLargeException.
  * When promptPipe is non-null, prompt field is cleared and receiver must read from pipe.
  * Camera frames ride on [frameMemory] (`SharedMemory`, `PROT_READ`), not in the parcel bytes.
+ * For image turns, [frameMemory] is the source image and [maskMemory] the inpaint mask
+ * (white = repaint, black = keep), both on Lane 3 in the same frame format.
  *
  * [allowCloudFallback] remains a placeholder; selective remote escalation is future work.
  */
@@ -29,5 +31,6 @@ data class InferenceRequest(
     val promptPipe: ParcelFileDescriptor? = null,
     val frameMemory: SharedMemory? = null,
     val textParams: TextGenerationParams? = null,
-    val imageParams: ImageGenerationParams? = null
+    val imageParams: ImageGenerationParams? = null,
+    val maskMemory: SharedMemory? = null,
 ) : Parcelable

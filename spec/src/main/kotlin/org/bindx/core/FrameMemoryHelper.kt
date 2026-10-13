@@ -25,6 +25,8 @@ object FrameMemoryHelper {
     const val REGION_NAME = "bindx_frame"
     const val FORMAT_RGBA_8888 = 1
     const val FORMAT_JPEG = 2
+    /** PNG bytes. Decoders must keep the stored values: gAMA/cHRM/iCCP are not applied. */
+    const val FORMAT_PNG = 3
     const val HEADER_BYTES = 20
     const val MAX_WIDTH = 3840
     const val MAX_HEIGHT = 2160
@@ -96,6 +98,41 @@ object FrameMemoryHelper {
         height: Int,
         format: Int = FORMAT_JPEG,
     ): InferenceRequest = attachCompressed(request, ByteBuffer.wrap(compressedBytes), width, height, format)
+
+    /** As [attach], but carries the inpaint mask on [InferenceRequest.maskMemory]. White = repaint. */
+    fun attachMask(request: InferenceRequest, rgba: ByteBuffer, width: Int, height: Int): InferenceRequest {
+        val frame = attach(request.copy(frameMemory = null), rgba, width, height).frameMemory
+        return request.copy(maskMemory = frame)
+    }
+
+    /** As [attachCompressed], but carries the inpaint mask on [InferenceRequest.maskMemory]. */
+    fun attachMaskCompressed(
+        request: InferenceRequest,
+        compressedBytes: ByteArray,
+        width: Int,
+        height: Int,
+        format: Int = FORMAT_PNG,
+    ): InferenceRequest {
+        val frame = attachCompressed(request.copy(frameMemory = null), compressedBytes, width, height, format).frameMemory
+        return request.copy(maskMemory = frame)
+    }
+
+    /**
+     * Uncrop mask, RGBA_8888: white (repaint) in a border of [left]/[top]/[right]/[bottom] pixels,
+     * black (keep) inside. The client places its image inside the same border of the source frame.
+     */
+    fun borderMask(width: Int, height: Int, left: Int, top: Int, right: Int, bottom: Int): ByteBuffer {
+        validateDimensions(width, height)
+        require(left >= 0 && top >= 0 && right >= 0 && bottom >= 0) { "border must be >= 0" }
+        require(left + right < width && top + bottom < height) { "border leaves no image" }
+        val out = ByteBuffer.allocateDirect(width * height * 4)
+        for (y in 0 until height) for (x in 0 until width) {
+            val v: Byte = if (x < left || x >= width - right || y < top || y >= height - bottom) -1 else 0
+            out.put(v).put(v).put(v).put(-1)
+        }
+        out.flip()
+        return out
+    }
 
     /**
      * Maps [memory] read-only. [MappedFrame.pixels] is a direct buffer of the RGBA bytes.
@@ -217,7 +254,7 @@ object FrameMemoryHelper {
                     throw IllegalStateException("Unexpected stride $stride")
                 }
                 pixelBytes
-            } else if (format == FORMAT_JPEG) {
+            } else if (format == FORMAT_JPEG || format == FORMAT_PNG) {
                 stride
             } else {
                 throw IllegalStateException("Unsupported frame format $format")
