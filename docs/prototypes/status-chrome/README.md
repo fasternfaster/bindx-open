@@ -22,7 +22,7 @@ This folder may later feed the BindX website or GitHub Pages as a public interac
 
 ## Multi-slot parking (app-side)
 
-The HTML demo currently animates a **single** icon pair (1–2 modalities). Multi-resident parking (up to 5 modality icons that **slide apart** for a swap/load corridor, then slide together) is invented in the Kotlin Hub UI (`ModelStatusParkingStrip` / ENG-02.8). Product chrome places that strip **outside** the model-name dropdown. An HTML multi-slot demo is optional Future work for the website; the app layout is authoritative.
+The HTML demo currently animates a **single** icon pair (1–2 modalities). Multi-resident parking (up to 5 modality icons that **slide apart** for a swap/load corridor, then slide together) is invented in the Kotlin Hub UI (`ModelStatusParkingStrip` / SPOKE-07.1). Product chrome places that strip **outside** the model-name dropdown. An HTML multi-slot demo is optional Future work for the website; the app layout is authoritative.
 
 ## Legend / explainer
 

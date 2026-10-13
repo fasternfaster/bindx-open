@@ -10,7 +10,7 @@ import java.nio.LongBuffer
 
 /**
  * Silero VAD v5 (16 kHz) via ONNX Runtime — client-side speech probability for
- * silence gating ([SPOKE-06.1] / [IPC-04.2]) and barge-in ([SPOKE-04.3]).
+ * silence gating ([VOICE-06.1] / [IPC-04.2]) and barge-in ([VOICE-03]).
  *
  * Bundled model: assets/org/bindx/client/vad/silero_vad.onnx
  * Frame: 512 samples @ 16 kHz (~32 ms), with Silero v5's 64-sample context prefix.

@@ -42,7 +42,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Silero VAD (SPOKE-06.1 / SPOKE-04.3)
+    // Silero VAD (VOICE-06.1 / VOICE-03)
     implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
