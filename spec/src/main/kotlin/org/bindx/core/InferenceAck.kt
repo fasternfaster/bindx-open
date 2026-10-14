@@ -17,6 +17,12 @@ object InferenceAckReason {
     const val MODEL_SUBSTITUTION = "MODEL_SUBSTITUTION"
     /** Hub policy rewrote params without a more specific reason code. */
     const val HUB_FINAL_SAY = "HUB_FINAL_SAY"
+    /**
+     * Hub shrank a valid resource param (context window) to fit device memory or an engine limit
+     * (ENG-07.5.1). [InferenceAck.askedContextTokens] / [InferenceAck.providedContextTokens] carry
+     * the sizes so the client can compact its conversation (in chunks when the cut is large).
+     */
+    const val RESOURCE_CONSTRAINT = "RESOURCE_CONSTRAINT"
 }
 
 @Parcelize
@@ -33,7 +39,11 @@ data class InferenceAck(
     val askedTextParams: TextGenerationParams? = null,
     val providedTextParams: TextGenerationParams? = null,
     val askedImageParams: ImageGenerationParams? = null,
-    val providedImageParams: ImageGenerationParams? = null
+    val providedImageParams: ImageGenerationParams? = null,
+    /** Context window the turn would have used (Hub tuning or model default); set with [InferenceAckReason.RESOURCE_CONSTRAINT]. */
+    val askedContextTokens: Int? = null,
+    /** Context window the engine actually allocates for this turn. */
+    val providedContextTokens: Int? = null
 ) : Parcelable {
     fun reasonList(): List<String> =
         reasons.split(',').map { it.trim() }.filter { it.isNotEmpty() }
