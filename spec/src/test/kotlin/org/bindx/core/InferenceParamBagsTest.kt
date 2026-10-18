@@ -31,12 +31,38 @@ class InferenceParamBagsTest {
         assertFalse(unset.hasTemperature())
         assertFalse(unset.hasMaxTokens())
         assertFalse(unset.hasApplyChatTemplate())
+        assertFalse(unset.hasMaxThoughtTokens())
 
-        val set = TextGenerationParams(temperature = 0.7f, maxTokens = 512, applyChatTemplate = false)
+        val set = TextGenerationParams(temperature = 0.7f, maxTokens = 512, applyChatTemplate = false, maxThoughtTokens = 128)
         assertTrue(set.hasTemperature())
         assertTrue(set.hasMaxTokens())
         assertTrue(set.hasApplyChatTemplate())
+        assertTrue(set.hasMaxThoughtTokens())
         assertEquals(false, set.applyChatTemplate)
+        assertEquals(128, set.maxThoughtTokens)
+    }
+
+    @Test
+    fun resolvedSamplingParams_defaultAndCustomValues() {
+        val def = ResolvedSamplingParams()
+        assertEquals(2048, def.maxTokens)
+        assertEquals(0.8f, def.temperature, 0.001f)
+        assertEquals(40, def.topK)
+        assertEquals(0.95f, def.topP, 0.001f)
+        assertEquals(-1, def.maxThoughtTokens)
+        assertTrue(def.applyChatTemplate)
+
+        val custom = ResolvedSamplingParams(
+            maxTokens = 1024,
+            temperature = 0.5f,
+            topK = 20,
+            topP = 0.9f,
+            maxThoughtTokens = 256,
+            applyChatTemplate = false,
+        )
+        assertEquals(1024, custom.maxTokens)
+        assertEquals(256, custom.maxThoughtTokens)
+        assertFalse(custom.applyChatTemplate)
     }
 
     @Test

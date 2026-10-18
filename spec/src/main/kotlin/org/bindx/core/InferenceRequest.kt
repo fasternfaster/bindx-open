@@ -33,4 +33,5 @@ data class InferenceRequest(
     val textParams: TextGenerationParams? = null,
     val imageParams: ImageGenerationParams? = null,
     val maskMemory: SharedMemory? = null,
+    val maxThoughtTokens: Int? = null,
 ) : Parcelable
