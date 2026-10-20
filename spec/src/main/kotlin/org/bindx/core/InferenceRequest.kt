@@ -16,6 +16,9 @@ import kotlinx.parcelize.Parcelize
  * (white = repaint, black = keep), both on Lane 3 in the same frame format.
  *
  * [allowCloudFallback] remains a placeholder; selective remote escalation is future work.
+ *
+ * [parentSessionId] and [branchId] are appended after [maxThoughtTokens].
+ * A trunk leaves both null. A branch sends the forked-from session id and a stable branch id.
  */
 @Parcelize
 data class InferenceRequest(
@@ -34,4 +37,6 @@ data class InferenceRequest(
     val imageParams: ImageGenerationParams? = null,
     val maskMemory: SharedMemory? = null,
     val maxThoughtTokens: Int? = null,
+    val parentSessionId: String? = null,
+    val branchId: String? = null,
 ) : Parcelable

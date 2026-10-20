@@ -20,6 +20,7 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -570,5 +571,33 @@ class BindXClientTest {
             assertEquals(stats, (complete as InferenceEvent.Complete).stats)
             awaitComplete()
         }
+    }
+
+    @Test
+    fun recordSpokeAuditCopiesParentAndBranch() {
+        val requestSlot = slot<InferenceRequest>()
+        every {
+            mockService.recordSpokeAudit(capture(requestSlot), any(), any(), any(), any(), any(), any())
+        } answers { }
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+        client.recordSpokeAudit(
+            prompt = "hello",
+            responseText = "world",
+            sessionId = "s1",
+            parentSessionId = "parent",
+            branchId = "branch",
+        )
+        assertEquals("s1", requestSlot.captured.sessionId)
+        assertEquals("parent", requestSlot.captured.parentSessionId)
+        assertEquals("branch", requestSlot.captured.branchId)
+    }
+
+    @Test
+    fun newSessionIdReturnsAUuid() {
+        val id = BindXClient.newSessionId()
+        assertEquals(id, java.util.UUID.fromString(id).toString())
+        assertNotEquals(id, BindXClient.newSessionId())
     }
 }

@@ -131,7 +131,9 @@ class BindXClient(
         preferredModelId: String? = null,
         sessionId: String? = null,
         applyChatTemplate: Boolean = true,
-        textParams: TextGenerationParams? = null
+        textParams: TextGenerationParams? = null,
+        parentSessionId: String? = null,
+        branchId: String? = null,
     ): Flow<String> = callbackFlow {
         val resolvedText = textParams ?: TextGenerationParams(
             temperature = temperature,
@@ -148,7 +150,9 @@ class BindXClient(
             preferredModelId = preferredModelId,
             executionMode = ExecutionMode.INTERACTIVE,
             allowCloudFallback = allowCloudFallback,
-            textParams = resolvedText
+            textParams = resolvedText,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
         )
         val outgoing = try {
             TextPipeHelper.pipeIfNeeded(request)
@@ -364,14 +368,18 @@ class BindXClient(
         promptTokens: Int = 0,
         completionTokens: Int = 0,
         timestampMs: Long = 0L,
-        systemPrompt: String? = null
+        systemPrompt: String? = null,
+        parentSessionId: String? = null,
+        branchId: String? = null,
     ) {
         val baseRequest = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = sessionId,
             prompt = prompt,
             systemPrompt = systemPrompt,
-            modality = modality
+            modality = modality,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
         )
 
         val request = try {
@@ -435,7 +443,9 @@ class BindXClient(
         minTier: String = ModelTier.NANO,
         sessionId: String? = null,
         imageParams: ImageGenerationParams? = null,
-        allowCloudFallback: Boolean = false
+        allowCloudFallback: Boolean = false,
+        parentSessionId: String? = null,
+        branchId: String? = null,
     ): Flow<InferenceEvent> {
         val params = imageParams ?: ImageGenerationParams(
             steps = steps,
@@ -452,7 +462,9 @@ class BindXClient(
             minTier = minTier,
             executionMode = ExecutionMode.INTERACTIVE,
             allowCloudFallback = allowCloudFallback,
-            imageParams = params
+            imageParams = params,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
         )
         return streamEvents(request)
     }
@@ -704,7 +716,9 @@ class BindXClient(
     fun streamAudio(
         chunks: Flow<AudioChunk>,
         preferredModelId: String? = null,
-        sessionId: String? = null
+        sessionId: String? = null,
+        parentSessionId: String? = null,
+        branchId: String? = null,
     ): Flow<String> = callbackFlow {
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
@@ -712,7 +726,9 @@ class BindXClient(
             prompt = "",
             modality = Modality.STT,
             preferredModelId = preferredModelId,
-            executionMode = ExecutionMode.INTERACTIVE
+            executionMode = ExecutionMode.INTERACTIVE,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
         )
 
         val isTerminal = AtomicBoolean(false)
@@ -817,7 +833,9 @@ class BindXClient(
     fun streamAudioPcm(
         pcmChunks: Flow<ByteArray>,
         preferredModelId: String? = null,
-        sessionId: String? = null
+        sessionId: String? = null,
+        parentSessionId: String? = null,
+        branchId: String? = null,
     ): Flow<String> {
         var seq = 0L
         return streamAudio(
@@ -829,7 +847,9 @@ class BindXClient(
                 )
             },
             preferredModelId = preferredModelId,
-            sessionId = sessionId
+            sessionId = sessionId,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
         )
     }
 
@@ -996,6 +1016,9 @@ class BindXClient(
     }
 
     companion object {
+        /** Client-minted session id. The daemon namespaces it with the calling uid and package. */
+        fun newSessionId(): String = UUID.randomUUID().toString()
+
         const val BINDX_RUNTIME_PACKAGE = "org.bindx.runtime"
         const val BINDX_ACTION = "org.bindx.runtime.service.BIND"
 
