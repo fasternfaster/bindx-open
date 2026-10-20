@@ -1,9 +1,12 @@
 package org.bindx.core
 
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import android.os.SharedMemory
+import kotlinx.parcelize.Parceler
 import kotlinx.parcelize.Parcelize
+import kotlinx.parcelize.TypeParceler
 
 /**
  * Thin IPC request envelope across AIDL Binder (IMG-01.2.3).
@@ -19,8 +22,12 @@ import kotlinx.parcelize.Parcelize
  *
  * [parentSessionId] and [branchId] are appended after [maxThoughtTokens].
  * A trunk leaves both null. A branch sends the forked-from session id and a stable branch id.
+ *
+ * [silent] is written last. An older parcel that stops before it reads false.
+ * A silent turn evaluates and then restores the resident session cache.
  */
 @Parcelize
+@TypeParceler<Boolean, OptionalBooleanParceler>()
 data class InferenceRequest(
     val requestId: String,
     val prompt: String,
@@ -39,4 +46,22 @@ data class InferenceRequest(
     val maxThoughtTokens: Int? = null,
     val parentSessionId: String? = null,
     val branchId: String? = null,
+    val silent: Boolean = false,
 ) : Parcelable
+
+/**
+ * Boolean as a 4-byte int. A parcel that ends before the value reads false.
+ * Used so [InferenceRequest.silent] can be added at the end of an existing parcel.
+ */
+internal object OptionalBooleanParceler : Parceler<Boolean> {
+    override fun create(parcel: Parcel): Boolean = readOptionalBoolean(parcel.dataAvail(), parcel::readInt)
+
+    override fun Boolean.write(parcel: Parcel, flags: Int) {
+        parcel.writeInt(if (this) 1 else 0)
+    }
+}
+
+internal fun readOptionalBoolean(dataAvail: Int, readInt: () -> Int): Boolean {
+    if (dataAvail < 4) return false
+    return readInt() != 0
+}
