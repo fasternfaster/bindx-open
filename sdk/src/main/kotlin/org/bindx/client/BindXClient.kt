@@ -118,6 +118,18 @@ class BindXClient(
     }
 
     /**
+     * Vocabulary count of text that has not been prefilled.
+     * -1 when the resident engine cannot count.
+     */
+    fun countContextSuffix(text: String): Int {
+        return try {
+            service.countContextSuffix(text)
+        } catch (e: Exception) {
+            -1
+        }
+    }
+
+    /**
      * Primary API: Stream token strings directly using Kotlin Coroutines Flow.
      */
     fun prompt(
@@ -202,6 +214,10 @@ class BindXClient(
             override fun onImageGenerated(image: GeneratedImage) {
                 // No consumer on the token-only Flow: release the descriptor now.
                 closeImageFd(image)
+            }
+
+            override fun onContextTokens(contextTokens: Int) {
+                // Token-only Flow; the gauge reads this from streamEvents().
             }
         }
 
@@ -522,6 +538,10 @@ class BindXClient(
                 if (trySend(InferenceEvent.ImageReady(image)).isFailure) {
                     closeImageFd(image)
                 }
+            }
+
+            override fun onContextTokens(contextTokens: Int) {
+                trySend(InferenceEvent.ContextTokens(contextTokens))
             }
         }
 

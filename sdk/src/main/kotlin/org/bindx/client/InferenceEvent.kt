@@ -111,6 +111,12 @@ sealed class InferenceEvent {
     ) : InferenceEvent()
 
     /**
+     * Vocabulary tokens occupying the session (ENG-01.4).
+     * Arrives on Lane 1 while the count is changing. The final count is also on [Complete.stats].
+     */
+    data class ContextTokens(val contextTokens: Int) : InferenceEvent()
+
+    /**
      * TEXT_TO_IMAGE denoising step completed (IMG-01.2.1).
      * Out-of-band on Lane 1; image turns put no progress text on Lane 2.
      */

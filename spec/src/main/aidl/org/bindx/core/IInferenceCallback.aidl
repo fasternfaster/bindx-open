@@ -37,4 +37,10 @@ oneway interface IInferenceCallback {
      * image.imageFd (when non-null) is a read-only descriptor the receiver must close.
      */
     void onImageGenerated(in GeneratedImage image);
+    /**
+     * ENG-01.4: vocabulary tokens occupying the session.
+     * Pushed while the count is changing, at least every 150 ms, and again on onComplete.
+     * Not a status code. Not a Lane 2 write.
+     */
+    void onContextTokens(int contextTokens);
 }

@@ -54,4 +54,10 @@ interface IBindXService {
      * Mark end of audio input for the given audio session to trigger final endpointing.
      */
     oneway void endAudioStream(String requestId);
+
+    /**
+     * Vocabulary count of text that has not been prefilled.
+     * -1 when the resident engine cannot count.
+     */
+    int countContextSuffix(String text);
 }
