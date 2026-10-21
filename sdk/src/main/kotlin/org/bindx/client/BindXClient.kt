@@ -219,6 +219,10 @@ class BindXClient(
             override fun onContextTokens(contextTokens: Int) {
                 // Token-only Flow; the gauge reads this from streamEvents().
             }
+
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+                // Token-only Flow; the user-bubble line reads this from streamEvents().
+            }
         }
 
         val pfd = try {
@@ -542,6 +546,10 @@ class BindXClient(
 
             override fun onContextTokens(contextTokens: Int) {
                 trySend(InferenceEvent.ContextTokens(contextTokens))
+            }
+
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+                trySend(InferenceEvent.Prefill(promptTokens, prefillMs))
             }
         }
 

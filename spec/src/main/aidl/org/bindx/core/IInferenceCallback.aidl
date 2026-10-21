@@ -43,4 +43,10 @@ oneway interface IInferenceCallback {
      * Not a status code. Not a Lane 2 write.
      */
     void onContextTokens(int contextTokens);
+    /**
+     * ENG-01.4: vocabulary tokens prefilled this turn and the time spent evaluating them.
+     * Fires once when prompt eval finishes, before generation completes.
+     * Not a status code. Not a Lane 2 write.
+     */
+    void onPrefill(int promptTokens, long prefillMs);
 }

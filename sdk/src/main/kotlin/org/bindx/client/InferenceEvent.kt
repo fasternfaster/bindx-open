@@ -117,6 +117,12 @@ sealed class InferenceEvent {
     data class ContextTokens(val contextTokens: Int) : InferenceEvent()
 
     /**
+     * Vocabulary tokens prefilled this turn and the time spent evaluating them (ENG-01.4).
+     * Arrives once when prompt eval finishes. The same numbers are on [Complete.stats].
+     */
+    data class Prefill(val promptTokens: Int, val prefillMs: Long) : InferenceEvent()
+
+    /**
      * TEXT_TO_IMAGE denoising step completed (IMG-01.2.1).
      * Out-of-band on Lane 1; image turns put no progress text on Lane 2.
      */
