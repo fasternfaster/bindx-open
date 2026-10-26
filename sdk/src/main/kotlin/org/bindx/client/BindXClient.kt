@@ -7,7 +7,9 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import org.bindx.core.AudioChunk
 import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
@@ -1110,37 +1112,20 @@ class BindXClient(
 
         /**
          * Connects to the local BindX Model Binder daemon with upfront multi-modality scoping (SEC-03).
+         * Enables automatic reconnection by default so client connections recover seamlessly across
+         * daemon restarts, background evictions, and application updates.
          */
         fun connect(
             context: Context,
             requestedModalities: Set<String>,
             onReady: (BindXClient) -> Unit,
-            onError: ((Throwable) -> Unit)? = null
+            onError: ((Throwable) -> Unit)? = null,
+            autoReconnect: Boolean = true,
+            reconnectDelayMs: Long = 2500L,
         ): ServiceConnection? {
+            val appContext = context.applicationContext
             val intent = Intent(BINDX_ACTION).apply {
                 setPackage(BINDX_RUNTIME_PACKAGE)
-            }
-
-            val connection = object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    if (binder == null) {
-                        onError?.invoke(IllegalStateException("Received null IBinder from BindX daemon"))
-                        return
-                    }
-                    val aidlService = IBindXService.Stub.asInterface(binder)
-                    try {
-                        aidlService.registerSession(requestedModalities.toList())
-                    } catch (_: Exception) {}
-                    onReady(BindXClient(context.applicationContext, aidlService))
-                }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    onError?.invoke(IllegalStateException("BindX service disconnected"))
-                }
-
-                override fun onBindingDied(name: ComponentName?) {
-                    onError?.invoke(IllegalStateException("BindX binding died"))
-                }
             }
 
             var flags = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
@@ -1151,20 +1136,112 @@ class BindXClient(
                 flags = flags or Context.BIND_ALLOW_ACTIVITY_STARTS
             }
 
-            try {
-                val bound = context.bindService(intent, connection, flags)
+            val connection = ReconnectingServiceConnection(
+                appContext = appContext,
+                intent = intent,
+                flags = flags,
+                requestedModalities = requestedModalities,
+                onReady = onReady,
+                onError = onError,
+                autoReconnect = autoReconnect,
+                reconnectDelayMs = reconnectDelayMs,
+            )
 
-                if (!bound) {
-                    onError?.invoke(
-                        IllegalStateException("Failed to bind to BindX daemon. Ensure BindX is installed and running.")
-                    )
-                    return null
-                }
-            } catch (e: Exception) {
-                onError?.invoke(e)
+            val bound = connection.doBind()
+            if (!bound && !autoReconnect) {
                 return null
             }
             return connection
+        }
+
+        class ReconnectingServiceConnection(
+            private val appContext: Context,
+            private val intent: Intent,
+            private val flags: Int,
+            private val requestedModalities: Set<String>,
+            private val onReady: (BindXClient) -> Unit,
+            private val onError: ((Throwable) -> Unit)?,
+            private val autoReconnect: Boolean,
+            private val reconnectDelayMs: Long,
+        ) : ServiceConnection {
+            @Volatile
+            private var isDisposed = false
+            private val handler = Handler(Looper.getMainLooper())
+            private val reconnectRunnable = Runnable {
+                if (!isDisposed) {
+                    doBind()
+                }
+            }
+
+            fun unbind() {
+                isDisposed = true
+                handler.removeCallbacks(reconnectRunnable)
+                try {
+                    appContext.unbindService(this)
+                } catch (_: Exception) {}
+            }
+
+            internal fun doBind(): Boolean {
+                if (isDisposed) return false
+                return try {
+                    val bound = appContext.bindService(intent, this, flags)
+                    if (!bound) {
+                        onError?.invoke(
+                            IllegalStateException("Failed to bind to BindX daemon. Ensure BindX is installed and running.")
+                        )
+                        if (autoReconnect && !isDisposed) {
+                            handler.removeCallbacks(reconnectRunnable)
+                            handler.postDelayed(reconnectRunnable, reconnectDelayMs)
+                        }
+                    }
+                    bound
+                } catch (e: Exception) {
+                    onError?.invoke(e)
+                    if (autoReconnect && !isDisposed) {
+                        handler.removeCallbacks(reconnectRunnable)
+                        handler.postDelayed(reconnectRunnable, reconnectDelayMs)
+                    }
+                    false
+                }
+            }
+
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (binder == null) {
+                    onError?.invoke(IllegalStateException("Received null IBinder from BindX daemon"))
+                    if (autoReconnect && !isDisposed) {
+                        scheduleReconnect()
+                    }
+                    return
+                }
+                val aidlService = IBindXService.Stub.asInterface(binder)
+                try {
+                    aidlService.registerSession(requestedModalities.toList())
+                } catch (_: Exception) {}
+                onReady(BindXClient(appContext, aidlService))
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                onError?.invoke(IllegalStateException("BindX service disconnected"))
+                if (autoReconnect && !isDisposed) {
+                    scheduleReconnect()
+                }
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                onError?.invoke(IllegalStateException("BindX binding died"))
+                try {
+                    appContext.unbindService(this)
+                } catch (_: Exception) {}
+                if (autoReconnect && !isDisposed) {
+                    scheduleReconnect()
+                }
+            }
+
+            private fun scheduleReconnect() {
+                if (isDisposed) return
+                handler.removeCallbacks(reconnectRunnable)
+                handler.postDelayed(reconnectRunnable, reconnectDelayMs)
+            }
         }
     }
 
