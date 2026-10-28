@@ -3,6 +3,7 @@ package org.bindx.core
 import java.nio.ByteBuffer
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,10 +24,13 @@ class FrameMemoryHelperTest {
             modality = Modality.VISION,
         )
 
-        val attached = FrameMemoryHelper.attachCompressed(req, buf, 1024, 768, FrameMemoryHelper.FORMAT_JPEG)
-        assertTrue(attached.frameMemory != null)
+        val attached = FrameMemoryHelper.attachFrames(
+            req,
+            listOf(FrameMemoryHelper.FrameInput(buf, 1024, 768, FrameMemoryHelper.FORMAT_JPEG)),
+        )
+        assertEquals(1, attached.frameMemories.size)
 
-        FrameMemoryHelper.map(attached.frameMemory!!).use { frame ->
+        FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
             assertEquals(1024, frame.width)
             assertEquals(768, frame.height)
             assertEquals(FrameMemoryHelper.FORMAT_JPEG, frame.format)
@@ -52,8 +56,8 @@ class FrameMemoryHelperTest {
             modality = Modality.VISION,
         )
 
-        val attached = FrameMemoryHelper.attach(req, rgba, 2, 2)
-        FrameMemoryHelper.map(attached.frameMemory!!).use { frame ->
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(rgba, 2, 2)))
+        FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
             assertEquals(2, frame.width)
             assertEquals(2, frame.height)
             assertEquals(FrameMemoryHelper.FORMAT_RGBA_8888, frame.format)
@@ -73,8 +77,8 @@ class FrameMemoryHelperTest {
             modality = Modality.VISION,
         )
 
-        val attached = FrameMemoryHelper.attach(req, rgba, 2, 2)
-        val memory = attached.frameMemory!!
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(rgba, 2, 2)))
+        val memory = attached.frameMemories.single()
 
         // First map with closeOnRelease = false preserves region
         FrameMemoryHelper.map(memory, closeOnRelease = false).use { frame1 ->
@@ -105,10 +109,100 @@ class FrameMemoryHelperTest {
     fun maskRidesOnMaskMemory() {
         val req = InferenceRequest(requestId = "r", prompt = "p")
         val withMask = FrameMemoryHelper.attachMask(req, FrameMemoryHelper.borderMask(4, 4, 1, 1, 1, 1), 4, 4)
-        assertEquals(null, withMask.frameMemory)
+        assertTrue(withMask.frameMemories.isEmpty())
         FrameMemoryHelper.map(withMask.maskMemory!!).use { assertEquals(4, it.width) }
         val png = byteArrayOf(1, 2, 3)
-        val withPng = FrameMemoryHelper.attachCompressed(req, png, 4, 4, FrameMemoryHelper.FORMAT_PNG)
-        FrameMemoryHelper.map(withPng.frameMemory!!).use { assertEquals(FrameMemoryHelper.FORMAT_PNG, it.format); assertEquals(3, it.pixels.remaining()) }
+        val withPng = FrameMemoryHelper.attachFrames(
+            req,
+            listOf(FrameMemoryHelper.FrameInput(png, 4, 4, FrameMemoryHelper.FORMAT_PNG)),
+        )
+        FrameMemoryHelper.map(withPng.frameMemories.single()).use { assertEquals(FrameMemoryHelper.FORMAT_PNG, it.format); assertEquals(3, it.pixels.remaining()) }
+    }
+
+    private fun jpeg(size: Int, fill: Int): FrameMemoryHelper.FrameInput =
+        FrameMemoryHelper.FrameInput(ByteArray(size) { fill.toByte() }, 64 + fill, 48, FrameMemoryHelper.FORMAT_JPEG)
+
+    @Test
+    fun threeFramesKeepOrderAndOwnHeaders() {
+        val req = InferenceRequest(requestId = "r", prompt = "same face?", modality = Modality.VISION)
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(jpeg(10, 1), jpeg(20, 2), jpeg(30, 3)))
+        assertEquals(3, attached.frameMemories.size)
+        FrameMemoryHelper.mapAll(attached.frameMemories).use { frames ->
+            assertEquals(3, frames.size)
+            for (i in 0 until 3) {
+                assertEquals(64 + i + 1, frames[i].width)
+                assertEquals(48, frames[i].height)
+                assertEquals(FrameMemoryHelper.FORMAT_JPEG, frames[i].format)
+                assertEquals(10 * (i + 1), frames[i].pixels.remaining())
+                assertEquals((i + 1).toByte(), frames[i].pixels.get(0))
+            }
+        }
+    }
+
+    @Test
+    fun tenFramesAreAcceptedAndElevenAreRefused() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        val ten = FrameMemoryHelper.attachFrames(req, List(10) { jpeg(8, 1) })
+        assertEquals(10, ten.frameMemories.size)
+        FrameMemoryHelper.requireWithinBudget(ten.frameMemories)
+        FrameMemoryHelper.closeAll(ten.frameMemories)
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, List(11) { jpeg(8, 1) })
+        }
+        assertTrue(e.message!!.contains("Too many frames"))
+    }
+
+    @Test
+    fun emptyListIsRefused() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        assertThrows(IllegalArgumentException::class.java) { FrameMemoryHelper.attachFrames(req, emptyList()) }
+    }
+
+    @Test
+    fun totalOverBudgetIsRefusedBeforeAnyRegionIsMade() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        val big = 20 * 1024 * 1024
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(jpeg(big, 1), jpeg(big, 2), jpeg(big, 3)))
+        }
+        assertTrue(e.message!!.contains("budget"))
+    }
+
+    @Test
+    fun receivedListOverBudgetIsRefused() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        val big = 20 * 1024 * 1024
+        val a = FrameMemoryHelper.attachFrames(req, listOf(jpeg(big, 1), jpeg(big, 2)))
+        val b = FrameMemoryHelper.attachFrames(req, listOf(jpeg(big, 3)))
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.requireWithinBudget(a.frameMemories + b.frameMemories)
+        }
+        assertTrue(e.message!!.contains("budget"))
+        FrameMemoryHelper.closeAll(a.frameMemories + b.frameMemories)
+    }
+
+    @Test
+    fun badFrameInputsAreRefused() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(0), 4, 4, FrameMemoryHelper.FORMAT_JPEG)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), 4, 4, FrameMemoryHelper.FORMAT_RGBA_8888)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), FrameMemoryHelper.MAX_WIDTH + 1, 4, FrameMemoryHelper.FORMAT_JPEG)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), 4, 4, 99)))
+        }
+    }
+
+    @Test
+    fun attachingTwiceIsRefused() {
+        val req = InferenceRequest(requestId = "r", prompt = "p")
+        val once = FrameMemoryHelper.attachFrames(req, listOf(jpeg(8, 1)))
+        assertThrows(IllegalArgumentException::class.java) { FrameMemoryHelper.attachFrames(once, listOf(jpeg(8, 2))) }
+        FrameMemoryHelper.closeAll(once.frameMemories)
     }
 }

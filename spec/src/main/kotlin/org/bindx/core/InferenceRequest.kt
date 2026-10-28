@@ -14,17 +14,40 @@ import kotlinx.parcelize.TypeParceler
  * For payloads >800KB, prompt is sent via promptPipe (ParcelFileDescriptor pipe)
  * instead of Binder parcel to avoid TransactionTooLargeException.
  * When promptPipe is non-null, prompt field is cleared and receiver must read from pipe.
- * Camera frames ride on [frameMemory] (`SharedMemory`, `PROT_READ`), not in the parcel bytes.
- * For image turns, [frameMemory] is the source image and [maskMemory] the inpaint mask
- * (white = repaint, black = keep), both on Lane 3 in the same frame format.
+ * Images ride on [frameMemories] (one `SharedMemory`, `PROT_READ`, per image), not in the parcel bytes.
+ * The list is ordered: index 0 is the first image the user attached. A vision-capable text model
+ * sees all of them in one turn. An empty list means the turn has no image.
+ * Build it with [FrameMemoryHelper.attachFrames]. At most [FrameMemoryHelper.MAX_FRAMES] images and
+ * [FrameMemoryHelper.MAX_TOTAL_BYTES] bytes in all; the daemon refuses a request over either.
+ * Each region is passed by file descriptor, so the Binder transaction limit does not apply to it.
+ * The receiver owns the regions and closes every one of them when the turn ends.
+ * For image turns (`TEXT_TO_IMAGE`), [frameMemories] holds exactly one source image and
+ * [maskMemory] the inpaint mask (white = repaint, black = keep), both on Lane 3 in the same frame format.
  *
  * [allowCloudFallback] remains a placeholder; selective remote escalation is future work.
  *
  * [parentSessionId] and [branchId] are appended after [maxThoughtTokens].
  * A trunk leaves both null. A branch sends the forked-from session id and a stable branch id.
  *
- * [silent] is written last. An older parcel that stops before it reads false.
+ * [silent] is written after the lineage fields. An older parcel that stops before it reads false.
  * A silent turn evaluates and then restores the resident session cache.
+ * A silent turn with [audioMemories] is an STT transcription: the selected text model hears the clips in a
+ * throwaway session with thinking off (the daemon forces maxThoughtTokens to 0), commits nothing to the
+ * resident session cache and writes no audit row; the app records the transcription.
+ *
+ * [historyInPrompt] is written last. A client sets it when [prompt] already carries the whole active
+ * conversation (every earlier User and Assistant turn on the branch it is continuing, as Spoke Chat
+ * does). The daemon then uses the prompt as sent and never rebuilds history from its audit log, so a
+ * regenerated reply or a discarded branch cannot leak into the prefill. A client that sends only the
+ * new message leaves it false and keeps the audit-log replay for its own session. An older parcel that
+ * stops before it reads false.
+ *
+ * [audioMemories] is written after [historyInPrompt]. It carries the turn's spoken audio for a model that
+ * hears (Gemma 4 speech-in): one `SharedMemory` per clip, 16 kHz mono float32, in the order spoken. It sits
+ * beside [prompt] and [frameMemories] and replaces neither. Build it with [AudioMemoryHelper.attachAudio].
+ * At most [AudioMemoryHelper.MAX_CLIPS] clips of [AudioMemoryHelper.MAX_CLIP_SECONDS] seconds each; the
+ * daemon refuses a request over a limit, and refuses audio for a model that cannot hear. The receiver
+ * closes every region when the turn ends. An older parcel that stops before it reads an empty list.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -39,7 +62,7 @@ data class InferenceRequest(
     val allowCloudFallback: Boolean = false,
     val sessionId: String? = null,
     val promptPipe: ParcelFileDescriptor? = null,
-    val frameMemory: SharedMemory? = null,
+    val frameMemories: List<SharedMemory> = emptyList(),
     val textParams: TextGenerationParams? = null,
     val imageParams: ImageGenerationParams? = null,
     val maskMemory: SharedMemory? = null,
@@ -47,11 +70,13 @@ data class InferenceRequest(
     val parentSessionId: String? = null,
     val branchId: String? = null,
     val silent: Boolean = false,
+    val historyInPrompt: Boolean = false,
+    val audioMemories: List<SharedMemory> = emptyList(),
 ) : Parcelable
 
 /**
  * Boolean as a 4-byte int. A parcel that ends before the value reads false.
- * Used so [InferenceRequest.silent] can be added at the end of an existing parcel.
+ * Used so [InferenceRequest.silent] and [InferenceRequest.historyInPrompt] can be added at the end of an existing parcel.
  */
 internal object OptionalBooleanParceler : Parceler<Boolean> {
     override fun create(parcel: Parcel): Boolean = readOptionalBoolean(parcel.dataAvail(), parcel::readInt)

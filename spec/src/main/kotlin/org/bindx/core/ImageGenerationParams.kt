@@ -8,7 +8,7 @@ import kotlinx.parcelize.Parcelize
  * Blank / 0 = unset (Hub prefs / defaults apply). QNN/binary path only for CFG.
  *
  * **Shipped fields:** [steps], [cfgScale], [seed], [negativePrompt], [inspectAllSteps], [strength].
- * The source image and inpaint mask ride on Lane 3: [InferenceRequest.frameMemory] and
+ * The source image and inpaint mask ride on Lane 3: [InferenceRequest.frameMemories] (exactly one image) and
  * [InferenceRequest.maskMemory] (see [FrameMemoryHelper.attachMask], [FrameMemoryHelper.borderMask]).
  *
  * **Future fields (SPEC_ENG IMG-01.2.3 — request flags before Model Tuning UI):**

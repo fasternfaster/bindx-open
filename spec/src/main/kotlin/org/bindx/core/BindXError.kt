@@ -1,6 +1,8 @@
 package org.bindx.core
 
 object BindXError {
+    /** The request itself is invalid: too many images, frames over the byte budget, or a bad frame header. */
+    const val ERROR_BAD_REQUEST = 400
     const val ERROR_UNAUTHORIZED = 401
     const val ERROR_FORBIDDEN = 403
     const val ERROR_NOT_FOUND = 404
@@ -16,6 +18,7 @@ object BindXError {
     const val ERROR_TIMEOUT = 408
     
     fun getMessage(code: Int): String = when (code) {
+        ERROR_BAD_REQUEST -> "The request is invalid (image count, size, or format)."
         ERROR_UNAUTHORIZED -> "Caller authentication failed or permission revoked."
         ERROR_FORBIDDEN -> "Access to the requested modality is disabled by user policy."
         ERROR_NOT_FOUND -> "No local model found matching requested modality/tier, and cloud fallback disabled."

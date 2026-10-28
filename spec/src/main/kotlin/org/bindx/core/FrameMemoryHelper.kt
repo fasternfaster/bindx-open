@@ -13,10 +13,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lane 3 frame transport (`IPC-03`).
- * Pixels live in `SharedMemory` named `bindx_frame`, sealed `PROT_READ` before the parcel is sent.
- * The daemon maps that region read-only into a direct [ByteBuffer]. It does not copy the pixels
- * onto the Java heap. A text request with a resident projector reads that buffer in native code
+ * Each image lives in its own `SharedMemory` region named `bindx_frame`, sealed `PROT_READ` before
+ * the parcel is sent. A request carries the regions as an ordered list
+ * ([InferenceRequest.frameMemories]); index 0 is the first image the user attached. Every region
+ * starts with the same 20-byte `BXF1` header (magic, width, height, stride, format).
+ * The daemon maps each region read-only into a direct [ByteBuffer]. It does not copy the pixels
+ * onto the Java heap. A text request with a resident projector reads those buffers in native code
  * (`VIS-01.4`).
+ *
+ * Limits, checked when the request is built and again on the daemon: at most [MAX_FRAMES] regions
+ * and at most [MAX_TOTAL_BYTES] bytes across all regions. A request with a bad count, a region over
+ * the budget, or a region with a bad header is refused. Nothing is dropped or downscaled silently.
  *
  * JVM unit tests have no ashmem (`SharedMemory.create` is a stub, `SDK_INT` is 0). Those runs
  * keep a direct buffer next to a marker [SharedMemory], with the same header.
@@ -31,10 +38,27 @@ object FrameMemoryHelper {
     const val MAX_WIDTH = 3840
     const val MAX_HEIGHT = 2160
 
+    /** Most images one request may carry. */
+    const val MAX_FRAMES = 10
+
+    /** Most bytes (headers included) all regions of one request may hold: 42 MiB. */
+    const val MAX_TOTAL_BYTES: Long = 42L * 1024 * 1024
+
     private const val MAGIC = 0x42584631 // BXF1
 
     private val jvmBytes: MutableMap<SharedMemory, ByteBuffer> =
         Collections.synchronizedMap(IdentityHashMap())
+
+    /** One image to place in its own region. [bytes] holds RGBA_8888 pixels or compressed JPEG/PNG data. */
+    class FrameInput(
+        val bytes: ByteBuffer,
+        val width: Int,
+        val height: Int,
+        val format: Int = FORMAT_RGBA_8888,
+    ) {
+        constructor(bytes: ByteArray, width: Int, height: Int, format: Int) :
+            this(ByteBuffer.wrap(bytes), width, height, format)
+    }
 
     fun regionSize(width: Int, height: Int): Int {
         validateDimensions(width, height)
@@ -46,76 +70,74 @@ object FrameMemoryHelper {
     }
 
     /**
-     * Copies [rgba] (remaining bytes, RGBA_8888) into a read-only shared region and returns
-     * a request that carries it. The text prompt stays in the parcel.
+     * Copies each of [frames] into its own read-only shared region and returns a request that
+     * carries them, in order, on [InferenceRequest.frameMemories]. The text prompt stays in the
+     * parcel. Throws [IllegalArgumentException] for an empty list, more than [MAX_FRAMES] images,
+     * a bad size or format, more than [MAX_TOTAL_BYTES] in total, or a request that already
+     * carries frames. No region is left open when it throws.
      */
-    fun attach(request: InferenceRequest, rgba: ByteBuffer, width: Int, height: Int): InferenceRequest {
-        validateDimensions(width, height)
-        val pixelBytes = width * height * 4
-        if (rgba.remaining() != pixelBytes) {
-            throw IllegalArgumentException("RGBA byte count ${rgba.remaining()} != $pixelBytes")
-        }
-        val memory = openRegion(regionSize(width, height))
+    fun attachFrames(request: InferenceRequest, frames: List<FrameInput>): InferenceRequest {
+        require(request.frameMemories.isEmpty()) { "Request already carries ${request.frameMemories.size} frames" }
+        requireInputsWithinBudget(frames)
+        val regions = ArrayList<SharedMemory>(frames.size)
         try {
-            writeRegion(memory, rgba, width, height, FORMAT_RGBA_8888)
+            for (frame in frames) regions += createRegion(frame)
         } catch (e: Exception) {
-            discard(memory)
+            regions.forEach { discard(it) }
             throw e
         }
-        return request.copy(frameMemory = memory)
+        return request.copy(frameMemories = regions)
     }
 
     /**
-     * Copies compressed image bytes (e.g. JPEG) into a read-only shared region and returns
-     * a request carrying the frame.
+     * Checks [frames] against [MAX_FRAMES] and [MAX_TOTAL_BYTES] and checks each one's size and
+     * format, without allocating a region. Clients call it to fail before any decode or copy work.
+     * Throws [IllegalArgumentException] with the reason.
      */
-    fun attachCompressed(
-        request: InferenceRequest,
-        compressedBytes: ByteBuffer,
-        width: Int,
-        height: Int,
-        format: Int = FORMAT_JPEG,
-    ): InferenceRequest {
-        validateDimensions(width, height)
-        val dataSize = compressedBytes.remaining()
-        if (dataSize <= 0) {
-            throw IllegalArgumentException("Compressed byte count must be positive")
+    fun requireInputsWithinBudget(frames: List<FrameInput>) {
+        require(frames.isNotEmpty()) { "At least one frame is required" }
+        require(frames.size <= MAX_FRAMES) { "Too many frames: ${frames.size} > $MAX_FRAMES" }
+        var total = 0L
+        for (frame in frames) {
+            total += regionBytes(frame)
+            require(total <= MAX_TOTAL_BYTES) {
+                "Frames exceed the $MAX_TOTAL_BYTES byte budget (needs at least $total)"
+            }
         }
-        val memory = openRegion(compressedRegionSize(dataSize))
-        try {
-            writeRegion(memory, compressedBytes, width, height, format)
-        } catch (e: Exception) {
-            discard(memory)
-            throw e
-        }
-        return request.copy(frameMemory = memory)
     }
 
-    fun attachCompressed(
-        request: InferenceRequest,
-        compressedBytes: ByteArray,
-        width: Int,
-        height: Int,
-        format: Int = FORMAT_JPEG,
-    ): InferenceRequest = attachCompressed(request, ByteBuffer.wrap(compressedBytes), width, height, format)
-
-    /** As [attach], but carries the inpaint mask on [InferenceRequest.maskMemory]. White = repaint. */
-    fun attachMask(request: InferenceRequest, rgba: ByteBuffer, width: Int, height: Int): InferenceRequest {
-        val frame = attach(request.copy(frameMemory = null), rgba, width, height).frameMemory
-        return request.copy(maskMemory = frame)
+    /**
+     * Checks a received list of regions against [MAX_FRAMES] and [MAX_TOTAL_BYTES]. The daemon
+     * calls it before it maps anything. Throws [IllegalArgumentException].
+     */
+    fun requireWithinBudget(memories: List<SharedMemory>) {
+        require(memories.size <= MAX_FRAMES) { "Too many frames: ${memories.size} > $MAX_FRAMES" }
+        var total = 0L
+        for (memory in memories) total += sizeOf(memory)
+        require(total <= MAX_TOTAL_BYTES) { "Frames use $total bytes, over the $MAX_TOTAL_BYTES byte budget" }
     }
 
-    /** As [attachCompressed], but carries the inpaint mask on [InferenceRequest.maskMemory]. */
+    /** Closes every region in [memories], ignoring errors. */
+    fun closeAll(memories: List<SharedMemory>) {
+        for (memory in memories) discard(memory)
+    }
+
+    /**
+     * Carries the inpaint mask (RGBA_8888, white = repaint) on [InferenceRequest.maskMemory].
+     * The mask is always one region.
+     */
+    fun attachMask(request: InferenceRequest, rgba: ByteBuffer, width: Int, height: Int): InferenceRequest =
+        request.copy(maskMemory = createRegion(FrameInput(rgba, width, height, FORMAT_RGBA_8888)))
+
+    /** As [attachMask], with the mask as compressed bytes (PNG by default). */
     fun attachMaskCompressed(
         request: InferenceRequest,
         compressedBytes: ByteArray,
         width: Int,
         height: Int,
         format: Int = FORMAT_PNG,
-    ): InferenceRequest {
-        val frame = attachCompressed(request.copy(frameMemory = null), compressedBytes, width, height, format).frameMemory
-        return request.copy(maskMemory = frame)
-    }
+    ): InferenceRequest =
+        request.copy(maskMemory = createRegion(FrameInput(compressedBytes, width, height, format)))
 
     /**
      * Uncrop mask, RGBA_8888: white (repaint) in a border of [left]/[top]/[right]/[bottom] pixels,
@@ -132,6 +154,21 @@ object FrameMemoryHelper {
         }
         out.flip()
         return out
+    }
+
+    /**
+     * Maps every region of [memories] read-only, in order. When any region fails to map, the ones
+     * already mapped are released and the failure is thrown. Closing the result releases all of them.
+     */
+    fun mapAll(memories: List<SharedMemory>, closeOnRelease: Boolean = true): MappedFrames {
+        val mapped = ArrayList<MappedFrame>(memories.size)
+        try {
+            for (memory in memories) mapped += map(memory, closeOnRelease)
+        } catch (e: Exception) {
+            mapped.forEach { it.close() }
+            throw e
+        }
+        return MappedFrames(mapped)
     }
 
     /**
@@ -172,6 +209,39 @@ object FrameMemoryHelper {
             throw IllegalArgumentException("Frame exceeds 4K (${width}x$height)")
         }
     }
+
+    private fun regionBytes(frame: FrameInput): Long {
+        validateDimensions(frame.width, frame.height)
+        return when (frame.format) {
+            FORMAT_RGBA_8888 -> {
+                val pixelBytes = frame.width.toLong() * frame.height * 4
+                require(frame.bytes.remaining().toLong() == pixelBytes) {
+                    "RGBA byte count ${frame.bytes.remaining()} != $pixelBytes"
+                }
+                HEADER_BYTES + pixelBytes
+            }
+            FORMAT_JPEG, FORMAT_PNG -> {
+                require(frame.bytes.remaining() > 0) { "Compressed byte count must be positive" }
+                HEADER_BYTES + frame.bytes.remaining().toLong()
+            }
+            else -> throw IllegalArgumentException("Unsupported frame format ${frame.format}")
+        }
+    }
+
+    private fun createRegion(frame: FrameInput): SharedMemory {
+        val size = regionBytes(frame)
+        val memory = openRegion(size.toInt())
+        try {
+            writeRegion(memory, frame.bytes, frame.width, frame.height, frame.format)
+        } catch (e: Exception) {
+            discard(memory)
+            throw e
+        }
+        return memory
+    }
+
+    private fun sizeOf(memory: SharedMemory): Long =
+        jvmBytes[memory]?.limit()?.toLong() ?: memory.size.toLong()
 
     private fun openRegion(size: Int): SharedMemory {
         if (Build.VERSION.SDK_INT >= 27) {
@@ -282,6 +352,16 @@ object FrameMemoryHelper {
         try {
             memory.close()
         } catch (_: Exception) {
+        }
+    }
+
+    /** The mapped images of one request, in the order they were attached. */
+    class MappedFrames(val frames: List<MappedFrame>) : Closeable {
+        val size: Int get() = frames.size
+        operator fun get(index: Int): MappedFrame = frames[index]
+
+        override fun close() {
+            frames.forEach { it.close() }
         }
     }
 
