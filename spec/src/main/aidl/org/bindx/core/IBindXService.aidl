@@ -60,4 +60,10 @@ interface IBindXService {
      * -1 when the resident engine cannot count.
      */
     int countContextSuffix(String text);
+
+    /**
+     * Modality codes ([Modality]) with an engine loaded in a live inference worker right now:
+     * a model kept warm between turns, or one in a running turn. Empty when nothing is loaded.
+     */
+    List<String> getResidentModalities();
 }

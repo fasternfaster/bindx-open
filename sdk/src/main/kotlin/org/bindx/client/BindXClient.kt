@@ -17,6 +17,8 @@ import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
 import org.bindx.core.GeneratedImage
 import org.bindx.core.ExecutionMode
+import org.bindx.core.AudioMemoryHelper
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -134,6 +136,12 @@ class BindXClient(
     }
 
     /**
+     * Modalities with an engine loaded in a live Hub inference worker (warm or in a turn).
+     * Binder and authorization errors propagate: an unknown residency is not "nothing loaded".
+     */
+    fun getResidentModalities(): List<String> = service.getResidentModalities()
+
+    /**
      * Primary API: Stream token strings directly using Kotlin Coroutines Flow.
      */
     fun prompt(
@@ -241,7 +249,8 @@ class BindXClient(
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
             }
-            try { outgoing.frameMemory?.close() } catch (_: Exception) {}
+            FrameMemoryHelper.closeAll(outgoing.frameMemories)
+            AudioMemoryHelper.closeAll(outgoing.audioMemories)
         }
 
         val readerJob = launch(Dispatchers.IO) {
@@ -444,7 +453,8 @@ class BindXClient(
             }
         } finally {
             try { request.promptPipe?.close() } catch (_: Exception) {}
-            try { request.frameMemory?.close() } catch (_: Exception) {}
+            FrameMemoryHelper.closeAll(request.frameMemories)
+            AudioMemoryHelper.closeAll(request.audioMemories)
         }
     }
 
@@ -560,7 +570,8 @@ class BindXClient(
         val outgoing = try {
             TextPipeHelper.pipeIfNeeded(request)
         } catch (e: Exception) {
-            try { request.frameMemory?.close() } catch (_: Exception) {}
+            FrameMemoryHelper.closeAll(request.frameMemories)
+            AudioMemoryHelper.closeAll(request.audioMemories)
             close(e)
             return@callbackFlow
         }
@@ -578,7 +589,8 @@ class BindXClient(
             if (ownsPipe) {
                 try { outgoing.promptPipe?.close() } catch (_: Exception) {}
             }
-            try { outgoing.frameMemory?.close() } catch (_: Exception) {}
+            FrameMemoryHelper.closeAll(outgoing.frameMemories)
+            AudioMemoryHelper.closeAll(outgoing.audioMemories)
         }
 
         val readerJob = launch(Dispatchers.IO) {
@@ -1112,8 +1124,10 @@ class BindXClient(
 
         /**
          * Connects to the local BindX Model Binder daemon with upfront multi-modality scoping (SEC-03).
-         * Enables automatic reconnection by default so client connections recover seamlessly across
-         * daemon restarts, background evictions, and application updates.
+         * Enables automatic reconnection by default so client connections recover across daemon restarts,
+         * background evictions, and application updates: at most [org.bindx.core.BindXRetry.MAX_RETRIES]
+         * attempts after a loss, then [onError] gets [BindXReconnectExhaustedException] and reconnecting stops.
+         * A successful connect starts a fresh budget.
          */
         fun connect(
             context: Context,
@@ -1166,6 +1180,7 @@ class BindXClient(
         ) : ServiceConnection {
             @Volatile
             private var isDisposed = false
+            private val budget = ReconnectBudget()
             private val handler = Handler(Looper.getMainLooper())
             private val reconnectRunnable = Runnable {
                 if (!isDisposed) {
@@ -1190,16 +1205,14 @@ class BindXClient(
                             IllegalStateException("Failed to bind to BindX daemon. Ensure BindX is installed and running.")
                         )
                         if (autoReconnect && !isDisposed) {
-                            handler.removeCallbacks(reconnectRunnable)
-                            handler.postDelayed(reconnectRunnable, reconnectDelayMs)
+                            scheduleReconnect()
                         }
                     }
                     bound
                 } catch (e: Exception) {
                     onError?.invoke(e)
                     if (autoReconnect && !isDisposed) {
-                        handler.removeCallbacks(reconnectRunnable)
-                        handler.postDelayed(reconnectRunnable, reconnectDelayMs)
+                        scheduleReconnect()
                     }
                     false
                 }
@@ -1213,6 +1226,7 @@ class BindXClient(
                     }
                     return
                 }
+                budget.reset()
                 val aidlService = IBindXService.Stub.asInterface(binder)
                 try {
                     aidlService.registerSession(requestedModalities.toList())
@@ -1240,6 +1254,10 @@ class BindXClient(
             private fun scheduleReconnect() {
                 if (isDisposed) return
                 handler.removeCallbacks(reconnectRunnable)
+                if (!budget.tryTake()) {
+                    onError?.invoke(BindXReconnectExhaustedException(budget.maxRetries))
+                    return
+                }
                 handler.postDelayed(reconnectRunnable, reconnectDelayMs)
             }
         }

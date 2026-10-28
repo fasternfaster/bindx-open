@@ -9,8 +9,18 @@ import kotlinx.parcelize.Parcelize
  * Typed envelope metadata for turn completion (IPC-02.3, INSP-04, ENG-01.4).
  * Delivered out-of-band via [IInferenceCallback.onComplete] over Lane 1 AIDL.
  *
- * [contextTokens] and [prefillMs] are written last. An older parcel that stops
- * before either field reads 0.
+ * [contextTokens], [prefillMs] and the image and backend fields are written last, in that order. An older
+ * parcel that stops before any of them reads 0 (or empty for [backend]).
+ *
+ * The phases do not overlap. [loadMs] is the weight load (0 on a resident model). [prefillMs] is the whole
+ * prompt read, including the image work. [imagePreprocessMs] (resize and patchify) and [imageEncodeMs]
+ * (vision encoder) are parts of it that an engine can time apart, 0 when it cannot (LiteRT reports one
+ * read time that includes the encode). [ttftMs] runs from the start of the read to the first token, so
+ * decode is [durationMs] minus [ttftMs]. [backend] is the hardware the turn ran on.
+ *
+ * The audio fields follow [backend]. [audioCount] and [audioMs] are the clips the turn carried and their
+ * length. [audioTokens] and [audioEncodeMs] (audio encoder, part of [prefillMs]) are 0 when the engine
+ * cannot report them (LiteRT reports one read time that includes the encode).
  */
 @Parcelize
 data class InferenceStats(
@@ -23,6 +33,15 @@ data class InferenceStats(
     val isColdLoad: Boolean = false,
     val contextTokens: Int = 0,
     val prefillMs: Long = 0L,
+    val imageCount: Int = 0,
+    val imageTokens: Int = 0,
+    val imagePreprocessMs: Long = 0L,
+    val imageEncodeMs: Long = 0L,
+    val backend: String = "",
+    val audioCount: Int = 0,
+    val audioMs: Long = 0L,
+    val audioTokens: Int = 0,
+    val audioEncodeMs: Long = 0L,
 ) : Parcelable {
     private companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
@@ -35,6 +54,15 @@ data class InferenceStats(
             parcel.writeInt(if (isColdLoad) 1 else 0)
             parcel.writeInt(contextTokens)
             parcel.writeLong(prefillMs)
+            parcel.writeInt(imageCount)
+            parcel.writeInt(imageTokens)
+            parcel.writeLong(imagePreprocessMs)
+            parcel.writeLong(imageEncodeMs)
+            parcel.writeString(backend)
+            parcel.writeInt(audioCount)
+            parcel.writeLong(audioMs)
+            parcel.writeInt(audioTokens)
+            parcel.writeLong(audioEncodeMs)
         }
 
         override fun create(parcel: Parcel): InferenceStats {
@@ -47,6 +75,15 @@ data class InferenceStats(
             val isColdLoad = parcel.readInt() != 0
             val contextTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
             val prefillMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val imageCount = readOptionalInt(parcel.dataAvail(), parcel::readInt)
+            val imageTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
+            val imagePreprocessMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val imageEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val backend = readOptionalString(parcel.dataAvail(), parcel::readString)
+            val audioCount = readOptionalInt(parcel.dataAvail(), parcel::readInt)
+            val audioMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val audioTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
+            val audioEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -57,6 +94,15 @@ data class InferenceStats(
                 isColdLoad = isColdLoad,
                 contextTokens = contextTokens,
                 prefillMs = prefillMs,
+                imageCount = imageCount,
+                imageTokens = imageTokens,
+                imagePreprocessMs = imagePreprocessMs,
+                imageEncodeMs = imageEncodeMs,
+                backend = backend,
+                audioCount = audioCount,
+                audioMs = audioMs,
+                audioTokens = audioTokens,
+                audioEncodeMs = audioEncodeMs,
             )
         }
     }
@@ -72,4 +118,10 @@ internal fun readOptionalInt(dataAvail: Int, readInt: () -> Int): Int {
 internal fun readOptionalLong(dataAvail: Int, readLong: () -> Long): Long {
     if (dataAvail < 8) return 0L
     return readLong()
+}
+
+/** String as a length prefix and its chars. A parcel that ends before the value reads empty. */
+internal fun readOptionalString(dataAvail: Int, readString: () -> String?): String {
+    if (dataAvail < 4) return ""
+    return readString().orEmpty()
 }

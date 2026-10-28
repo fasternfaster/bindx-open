@@ -21,6 +21,13 @@ class InferenceRequestLineageTest {
     }
 
     @Test
+    fun historyInPromptDefaultsFalseAndIsSetOnRequest() {
+        assertFalse(InferenceRequest(requestId = "r", prompt = "p").historyInPrompt)
+        assertTrue(InferenceRequest(requestId = "r", prompt = "p", historyInPrompt = true).historyInPrompt)
+        assertFalse(InferenceRequest(requestId = "r", prompt = "p", silent = true).historyInPrompt)
+    }
+
+    @Test
     fun omittedSilentIntReadsFalse() {
         assertFalse(readOptionalBoolean(0) { 1 })
         assertFalse(readOptionalBoolean(3) { 1 })
