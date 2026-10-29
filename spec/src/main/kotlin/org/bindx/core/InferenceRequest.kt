@@ -48,6 +48,13 @@ import kotlinx.parcelize.TypeParceler
  * At most [AudioMemoryHelper.MAX_CLIPS] clips of [AudioMemoryHelper.MAX_CLIP_SECONDS] seconds each; the
  * daemon refuses a request over a limit, and refuses audio for a model that cannot hear. The receiver
  * closes every region when the turn ends. An older parcel that stops before it reads an empty list.
+ *
+ * [framesAreVideo] is written last. When true, [frameMemories] are the frames of one video clip, sampled
+ * at [FrameMemoryHelper.VIDEO_FPS] frames per second in playback order, not separate images. A model with a
+ * video path (LFM3-VL, LFM3-Omni) sees them as one clip with timestamps; any other model refuses the turn.
+ * Build it with [FrameMemoryHelper.attachVideoFrames]: at most [FrameMemoryHelper.MAX_VIDEO_FRAMES] frames.
+ * The prompt holds no marker for a video; the daemon places the clip before the text. An older parcel that
+ * stops before it reads false.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -72,6 +79,7 @@ data class InferenceRequest(
     val silent: Boolean = false,
     val historyInPrompt: Boolean = false,
     val audioMemories: List<SharedMemory> = emptyList(),
+    val framesAreVideo: Boolean = false,
 ) : Parcelable
 
 /**
