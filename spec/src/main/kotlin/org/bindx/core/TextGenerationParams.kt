@@ -16,7 +16,7 @@ data class TextGenerationParams(
     val maxTokens: Int? = null,
     /** When true, apply chat template; null = unset (defaults to true at resolve). */
     val applyChatTemplate: Boolean? = null,
-    /** Max reasoning/thought tokens (ENG-01.3.6). 0 = off, -1 = unlimited, >0 = budget. Null = unset. */
+    /** Max reasoning/thought tokens (ENG-01.3.6). 0 = off, -1 = unlimited, >0 = custom budget. Null = hub tier. */
     val maxThoughtTokens: Int? = null,
 ) : Parcelable {
     fun hasTemperature(): Boolean = temperature != null
