@@ -70,7 +70,9 @@ data class DiscoveredModel(
     val modalitiesCsv: String = "",
     val maxImageEdge: Int = 1024,
     /** Available voice prompts for TTS models (e.g. Phonon, Piper). */
-    val voices: List<String> = emptyList()
+    val voices: List<String> = emptyList(),
+    /** Comma-separated speech rules from the model folder, for example `numbers`. */
+    val ttsRules: String = "",
 )
 
 /**
@@ -1035,7 +1037,8 @@ class BindXClient(
                         maxImageEdge = obj.optInt("maxImageEdge", 1024),
                         voices = obj.optJSONArray("voices")?.let { arr ->
                             (0 until arr.length()).map { arr.getString(it) }
-                        } ?: emptyList()
+                        } ?: emptyList(),
+                        ttsRules = obj.optString("ttsRules", ""),
                     )
                 )
             }
