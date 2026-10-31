@@ -1125,6 +1125,26 @@ class BindXClient(
             }
         }
 
+        const val EXTRA_TUNE_MODEL_ID = "EXTRA_TUNE_MODEL_ID"
+        const val EXTRA_TUNE_FOCUS = "EXTRA_TUNE_FOCUS"
+        const val TUNE_FOCUS_MAX_TOKENS = "max_tokens"
+
+        /**
+         * Opens the BindX Hub on [modelId]'s tuning sheet, scrolled to and highlighting the [focus] control
+         * (for example [TUNE_FOCUS_MAX_TOKENS]). Falls back to the install page when the Hub is missing.
+         */
+        fun openModelTuning(context: Context, modelId: String, focus: String? = null) {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(BINDX_RUNTIME_PACKAGE)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                launchIntent.putExtra(EXTRA_TUNE_MODEL_ID, modelId)
+                if (focus != null) launchIntent.putExtra(EXTRA_TUNE_FOCUS, focus)
+                context.startActivity(launchIntent)
+            } else {
+                openInstallPage(context)
+            }
+        }
+
         /**
          * Connects to the local BindX Model Binder daemon with upfront multi-modality scoping (SEC-03).
          * Enables automatic reconnection by default so client connections recover across daemon restarts,
