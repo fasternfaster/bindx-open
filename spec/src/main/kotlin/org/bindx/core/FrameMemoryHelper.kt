@@ -44,11 +44,20 @@ object FrameMemoryHelper {
     /** Most bytes (headers included) all regions of one request may hold: 42 MiB. */
     const val MAX_TOTAL_BYTES: Long = 42L * 1024 * 1024
 
-    /** Sampling rate of a video clip on [InferenceRequest.framesAreVideo]: 2 frames per second. */
+    /** Default sampling rate of a video clip on [InferenceRequest.framesAreVideo]: 2 frames per second. */
     const val VIDEO_FPS = 2
 
-    /** Most frames one video clip may carry: 32 frames, 16 seconds at [VIDEO_FPS]. Same byte budget. */
+    /**
+     * Default frame budget for standard turns (16 seconds at [VIDEO_FPS]).
+     * Models like LFM3-Omni-2B and LFM3-VL-2B support higher ceilings up to [MAX_VIDEO_FRAMES_VL].
+     */
     const val MAX_VIDEO_FRAMES = 32
+
+    /** Architecture maximum video frames for LFM3-Omni-2B (32k context, ~3.2 min at 2 fps). */
+    const val MAX_VIDEO_FRAMES_OMNI = 384
+
+    /** Architecture maximum video frames for LFM3-VL-2B (128k context, ~6.4 min at 2 fps). */
+    const val MAX_VIDEO_FRAMES_VL = 768
 
     private const val MAGIC = 0x42584631 // BXF1
 
@@ -100,9 +109,9 @@ object FrameMemoryHelper {
      * the request is marked [InferenceRequest.framesAreVideo]. At most [MAX_VIDEO_FRAMES] frames; compress
      * them (JPEG) so the clip fits [MAX_TOTAL_BYTES].
      */
-    fun attachVideoFrames(request: InferenceRequest, frames: List<FrameInput>): InferenceRequest {
+    fun attachVideoFrames(request: InferenceRequest, frames: List<FrameInput>, maxVideoFrames: Int = MAX_VIDEO_FRAMES): InferenceRequest {
         require(request.frameMemories.isEmpty()) { "Request already carries ${request.frameMemories.size} frames" }
-        requireInputsWithinBudget(frames, video = true)
+        requireInputsWithinBudget(frames, video = true, maxVideoFrames = maxVideoFrames)
         val regions = ArrayList<SharedMemory>(frames.size)
         try {
             for (frame in frames) regions += createRegion(frame)
@@ -113,17 +122,17 @@ object FrameMemoryHelper {
         return request.copy(frameMemories = regions, framesAreVideo = true)
     }
 
-    /** Most regions a request may carry: [MAX_VIDEO_FRAMES] for a video clip, else [MAX_FRAMES]. */
-    fun maxFrames(video: Boolean): Int = if (video) MAX_VIDEO_FRAMES else MAX_FRAMES
+    /** Most regions a request may carry: [maxVideoFrames] for a video clip, else [MAX_FRAMES]. */
+    fun maxFrames(video: Boolean, maxVideoFrames: Int = MAX_VIDEO_FRAMES): Int = if (video) maxVideoFrames else MAX_FRAMES
 
     /**
      * Checks [frames] against [MAX_FRAMES] and [MAX_TOTAL_BYTES] and checks each one's size and
      * format, without allocating a region. Clients call it to fail before any decode or copy work.
      * Throws [IllegalArgumentException] with the reason.
      */
-    fun requireInputsWithinBudget(frames: List<FrameInput>, video: Boolean = false) {
+    fun requireInputsWithinBudget(frames: List<FrameInput>, video: Boolean = false, maxVideoFrames: Int = MAX_VIDEO_FRAMES) {
         require(frames.isNotEmpty()) { "At least one frame is required" }
-        val max = maxFrames(video)
+        val max = maxFrames(video, maxVideoFrames)
         require(frames.size <= max) { "Too many frames: ${frames.size} > $max" }
         var total = 0L
         for (frame in frames) {
@@ -138,8 +147,8 @@ object FrameMemoryHelper {
      * Checks a received list of regions against [MAX_FRAMES] and [MAX_TOTAL_BYTES]. The daemon
      * calls it before it maps anything. Throws [IllegalArgumentException].
      */
-    fun requireWithinBudget(memories: List<SharedMemory>, video: Boolean = false) {
-        val max = maxFrames(video)
+    fun requireWithinBudget(memories: List<SharedMemory>, video: Boolean = false, maxVideoFrames: Int = MAX_VIDEO_FRAMES) {
+        val max = maxFrames(video, maxVideoFrames)
         require(memories.size <= max) { "Too many frames: ${memories.size} > $max" }
         var total = 0L
         for (memory in memories) total += sizeOf(memory)
