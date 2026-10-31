@@ -32,6 +32,7 @@ class InferenceParamBagsTest {
         assertFalse(unset.hasMaxTokens())
         assertFalse(unset.hasApplyChatTemplate())
         assertFalse(unset.hasMaxThoughtTokens())
+        assertFalse(unset.hasThoughtTier())
 
         val set = TextGenerationParams(temperature = 0.7f, maxTokens = 512, applyChatTemplate = false, maxThoughtTokens = 128)
         assertTrue(set.hasTemperature())
@@ -40,6 +41,8 @@ class InferenceParamBagsTest {
         assertTrue(set.hasMaxThoughtTokens())
         assertEquals(false, set.applyChatTemplate)
         assertEquals(128, set.maxThoughtTokens)
+        assertTrue(set.copy(thoughtTier = "high").hasThoughtTier())
+        assertEquals("high", set.copy(thoughtTier = "high").thoughtTier)
     }
 
     @Test
