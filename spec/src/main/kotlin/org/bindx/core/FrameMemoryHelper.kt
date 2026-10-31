@@ -47,17 +47,12 @@ object FrameMemoryHelper {
     /** Default sampling rate of a video clip on [InferenceRequest.framesAreVideo]: 2 frames per second. */
     const val VIDEO_FPS = 2
 
-    /**
-     * Default frame budget for standard turns (16 seconds at [VIDEO_FPS]).
-     * Models like LFM3-Omni-2B and LFM3-VL-2B support higher ceilings up to [MAX_VIDEO_FRAMES_VL].
-     */
+    /** Default frame budget for standard turns (16 seconds at [VIDEO_FPS]). */
     const val MAX_VIDEO_FRAMES = 32
+    const val DEFAULT_MAX_VIDEO_FRAMES = 32
 
-    /** Architecture maximum video frames for LFM3-Omni-2B (32k context, ~3.2 min at 2 fps). */
-    const val MAX_VIDEO_FRAMES_OMNI = 384
-
-    /** Architecture maximum video frames for LFM3-VL-2B (128k context, ~6.4 min at 2 fps). */
-    const val MAX_VIDEO_FRAMES_VL = 768
+    /** Protocol-level upper limit across any resident vision model. */
+    const val PROTOCOL_MAX_VIDEO_FRAMES = 768
 
     private const val MAGIC = 0x42584631 // BXF1
 

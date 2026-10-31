@@ -49,13 +49,14 @@ class FrameMemoryVideoTest {
     }
 
     @Test
-    fun higherMaxVideoFramesAllowsOmniAndVlLimits() {
-        val frames = List(FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI) { jpeg() }
-        val attached = FrameMemoryHelper.attachVideoFrames(request(), frames, maxVideoFrames = FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI)
+    fun higherMaxVideoFramesAllowsDynamicCeilings() {
+        val count = 128
+        val frames = List(count) { jpeg() }
+        val attached = FrameMemoryHelper.attachVideoFrames(request(), frames, maxVideoFrames = count)
         try {
             assertTrue(attached.framesAreVideo)
-            assertEquals(FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI, attached.frameMemories.size)
-            FrameMemoryHelper.requireWithinBudget(attached.frameMemories, video = true, maxVideoFrames = FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI)
+            assertEquals(count, attached.frameMemories.size)
+            FrameMemoryHelper.requireWithinBudget(attached.frameMemories, video = true, maxVideoFrames = count)
         } finally {
             FrameMemoryHelper.closeAll(attached.frameMemories)
         }
