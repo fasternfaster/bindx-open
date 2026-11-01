@@ -21,6 +21,13 @@ import kotlinx.parcelize.Parcelize
  * The audio fields follow [backend]. [audioCount] and [audioMs] are the clips the turn carried and their
  * length. [audioTokens] and [audioEncodeMs] (audio encoder, part of [prefillMs]) are 0 when the engine
  * cannot report them (LiteRT reports one read time that includes the encode).
+ *
+ * [peakRssKb] follows the audio fields. It is the peak resident set size (Linux `VmHWM`, in KiB) of the
+ * process that ran the model, over this turn only: the runtime resets the peak at the start of the turn,
+ * so it includes the weights already resident plus everything the turn (and a cold load) added. It counts
+ * anonymous, file-backed (mapped weights) and shared pages resident in that process; memory held only by a
+ * GPU or NPU driver and never mapped into the process is not in it. 0 when the runtime did not measure it.
+ * An older parcel that stops before it reads 0.
  */
 @Parcelize
 data class InferenceStats(
@@ -42,6 +49,7 @@ data class InferenceStats(
     val audioMs: Long = 0L,
     val audioTokens: Int = 0,
     val audioEncodeMs: Long = 0L,
+    val peakRssKb: Long = 0L,
 ) : Parcelable {
     private companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
@@ -63,6 +71,7 @@ data class InferenceStats(
             parcel.writeLong(audioMs)
             parcel.writeInt(audioTokens)
             parcel.writeLong(audioEncodeMs)
+            parcel.writeLong(peakRssKb)
         }
 
         override fun create(parcel: Parcel): InferenceStats {
@@ -84,6 +93,7 @@ data class InferenceStats(
             val audioMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val audioTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
             val audioEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val peakRssKb = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -103,6 +113,7 @@ data class InferenceStats(
                 audioMs = audioMs,
                 audioTokens = audioTokens,
                 audioEncodeMs = audioEncodeMs,
+                peakRssKb = peakRssKb,
             )
         }
     }
