@@ -28,6 +28,18 @@ class InferenceRequestLineageTest {
     }
 
     @Test
+    fun accelerationDefaultsNullAndOmittedTailReadsNull() {
+        assertNull(InferenceRequest(requestId = "r", prompt = "p").acceleration)
+        assertEquals(Acceleration.GPU, InferenceRequest(requestId = "r", prompt = "p", acceleration = Acceleration.GPU).acceleration)
+        assertNull(readOptionalNullableString(0) { "GPU" })
+        assertNull(readOptionalNullableString(3) { "GPU" })
+        assertEquals("GPU", readOptionalNullableString(4) { "GPU" })
+        assertNull(readOptionalNullableString(8) { null })
+        assertTrue(Acceleration.isKnown("NPU"))
+        assertFalse(Acceleration.isKnown("gpu"))
+    }
+
+    @Test
     fun omittedSilentIntReadsFalse() {
         assertFalse(readOptionalBoolean(0) { 1 })
         assertFalse(readOptionalBoolean(3) { 1 })

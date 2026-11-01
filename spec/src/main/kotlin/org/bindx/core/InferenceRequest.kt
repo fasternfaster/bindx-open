@@ -7,6 +7,7 @@ import android.os.SharedMemory
 import kotlinx.parcelize.Parceler
 import kotlinx.parcelize.Parcelize
 import kotlinx.parcelize.TypeParceler
+import kotlinx.parcelize.WriteWith
 
 /**
  * Thin IPC request envelope across AIDL Binder (IMG-01.2.3).
@@ -55,6 +56,13 @@ import kotlinx.parcelize.TypeParceler
  * Build it with [FrameMemoryHelper.attachVideoFrames]: at most [FrameMemoryHelper.MAX_VIDEO_FRAMES] frames.
  * The prompt holds no marker for a video; the daemon places the clip before the text. An older parcel that
  * stops before it reads false.
+ *
+ * [acceleration] is written last. Null (the default) keeps the model's saved acceleration setting. One of
+ * [Acceleration.ALL] runs this turn on that profile instead: [Acceleration.AUTO] is the default cascade,
+ * [Acceleration.GPU], [Acceleration.NPU] and [Acceleration.CPU] require that hardware. The daemon refuses the
+ * turn when the model or device cannot run the profile, or when the turn ends up on other hardware; it never
+ * falls back. Text models only: a TTS, STT or image request that sets it is refused. An older parcel that stops
+ * before it reads null.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -80,7 +88,34 @@ data class InferenceRequest(
     val historyInPrompt: Boolean = false,
     val audioMemories: List<SharedMemory> = emptyList(),
     val framesAreVideo: Boolean = false,
+    val acceleration: @WriteWith<OptionalStringParceler> String? = null,
 ) : Parcelable
+
+/** Per-request acceleration profiles for [InferenceRequest.acceleration]. */
+object Acceleration {
+    const val AUTO = "AUTO"
+    const val GPU = "GPU"
+    const val NPU = "NPU"
+    const val CPU = "CPU"
+
+    val ALL = listOf(AUTO, GPU, NPU, CPU)
+
+    fun isKnown(profile: String): Boolean = profile in ALL
+}
+
+/** Nullable String with a length prefix. A parcel that ends before the value reads null. */
+internal object OptionalStringParceler : Parceler<String?> {
+    override fun create(parcel: Parcel): String? = readOptionalNullableString(parcel.dataAvail(), parcel::readString)
+
+    override fun String?.write(parcel: Parcel, flags: Int) {
+        parcel.writeString(this)
+    }
+}
+
+internal fun readOptionalNullableString(dataAvail: Int, readString: () -> String?): String? {
+    if (dataAvail < 4) return null
+    return readString()
+}
 
 /**
  * Boolean as a 4-byte int. A parcel that ends before the value reads false.
