@@ -19,6 +19,7 @@ class InferenceStatsTailTest {
         assertEquals(0, stats.audioTokens)
         assertEquals(0L, stats.audioEncodeMs)
         assertEquals(0L, stats.peakRssKb)
+        assertEquals(0L, stats.generationMs)
     }
 
     @Test

@@ -28,6 +28,14 @@ import kotlinx.parcelize.Parcelize
  * anonymous, file-backed (mapped weights) and shared pages resident in that process; memory held only by a
  * GPU or NPU driver and never mapped into the process is not in it. 0 when the runtime did not measure it.
  * An older parcel that stops before it reads 0.
+ *
+ * [generationMs] follows [peakRssKb]. It is the time the engine spent producing the output, with the
+ * weight load and the prompt read left out: the time a real-time factor divides by the audio length.
+ * What it covers depends on the engine (speech turns only): Piper and Phonon, the synthesis call
+ * without the ONNX session load; LFM3 speech-out, the frame loop and the audio decoder without the text
+ * prompt read; Whisper and Sherpa, the transcribe call (encoder and decoder) without the load; LFM3 ASR,
+ * the transcript decode after the audio and prompt read ([durationMs] minus [ttftMs]). 0 when the runtime
+ * did not measure it. An older parcel that stops before it reads 0.
  */
 @Parcelize
 data class InferenceStats(
@@ -50,6 +58,7 @@ data class InferenceStats(
     val audioTokens: Int = 0,
     val audioEncodeMs: Long = 0L,
     val peakRssKb: Long = 0L,
+    val generationMs: Long = 0L,
 ) : Parcelable {
     private companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
@@ -72,6 +81,7 @@ data class InferenceStats(
             parcel.writeInt(audioTokens)
             parcel.writeLong(audioEncodeMs)
             parcel.writeLong(peakRssKb)
+            parcel.writeLong(generationMs)
         }
 
         override fun create(parcel: Parcel): InferenceStats {
@@ -94,6 +104,7 @@ data class InferenceStats(
             val audioTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
             val audioEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val peakRssKb = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val generationMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -114,6 +125,7 @@ data class InferenceStats(
                 audioTokens = audioTokens,
                 audioEncodeMs = audioEncodeMs,
                 peakRssKb = peakRssKb,
+                generationMs = generationMs,
             )
         }
     }
