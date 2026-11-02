@@ -33,8 +33,10 @@ import kotlinx.parcelize.Parcelize
  * weight load and the prompt read left out: the time a real-time factor divides by the audio length.
  * What it covers depends on the engine (speech turns only): Piper and Phonon, the synthesis call
  * without the ONNX session load; LFM3 speech-out, the frame loop and the audio decoder without the text
- * prompt read; Whisper and Sherpa, the transcribe call (encoder and decoder) without the load; LFM3 ASR,
- * the transcript decode after the audio and prompt read ([durationMs] minus [ttftMs]). 0 when the runtime
+ * prompt read; Whisper, the transcribe call (mel, encoder and decoder) without the load; Sherpa, feed and
+ * decode; LLM ASR (LFM3, Gemma audio on llama.cpp or LiteRT), the native audio-encoder time plus the
+ * transcript decode ([durationMs] minus [ttftMs]), without the load and the fixed text-prompt prefill.
+ * Platform TTS is the synthesize-to-file wall clock (labelled so in the UI). 0 when the runtime
  * did not measure it. An older parcel that stops before it reads 0.
  */
 @Parcelize
