@@ -73,6 +73,8 @@ data class DiscoveredModel(
     val voices: List<String> = emptyList(),
     /** Comma-separated speech rules from the model folder, for example `numbers`. */
     val ttsRules: String = "",
+    /** The model's saved acceleration setting as a request profile (AUTO / GPU / NPU / CPU); empty if the daemon does not report it. */
+    val acceleration: String = "",
 )
 
 /**
@@ -1039,6 +1041,7 @@ class BindXClient(
                             (0 until arr.length()).map { arr.getString(it) }
                         } ?: emptyList(),
                         ttsRules = obj.optString("ttsRules", ""),
+                        acceleration = obj.optString("acceleration", ""),
                     )
                 )
             }
