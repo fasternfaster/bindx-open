@@ -29,24 +29,16 @@ import org.bindx.core.InferenceAck
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
 import android.os.DeadObjectException
-import android.os.ParcelFileDescriptor
 import android.util.Log
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.InferenceStats
 import org.bindx.core.TextPipeHelper
-import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
-import java.io.BufferedInputStream
-import java.io.InputStreamReader
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -257,128 +249,14 @@ class BindXClient(
             AudioMemoryHelper.closeAll(outgoing.audioMemories)
         }
 
-        val readerJob = launch(Dispatchers.IO) {
-            var accumulatedTokens = 0
-            var receivedComplete = false
-            var isFramed = false
-            try {
-                val bis = BufferedInputStream(TokenPipeHelper.openInputStream(pfd))
-                bis.use { inputStream ->
-                    bis.mark(5)
-                    val b0 = bis.read()
-                    if (b0 != -1) {
-                        val b1 = bis.read()
-                        val b2 = bis.read()
-                        val b3 = bis.read()
-                        val tag = bis.read()
-                        bis.reset()
-                        if (b0 == 0 && b1 == 0 && tag in 1..4) {
-                            isFramed = true
-                        }
-                    }
-
-                    if (isFramed) {
-                        while (true) {
-                            val frame = try {
-                                TokenPipeHelper.readNextFrame(inputStream)
-                            } catch (e: Exception) {
-                                throw BindXException(
-                                    BindXError.ERROR_PIPE_TRUNCATED,
-                                    "Pipe read error before completion: ${e.message}"
-                                )
-                            } ?: break
-
-                            when (frame) {
-                                is TokenFrame.Chunk -> {
-                                    accumulatedTokens++
-                                    this@callbackFlow.send(frame.text)
-                                }
-                                is TokenFrame.Flush -> {
-                                    // UI frame sync marker
-                                }
-                                is TokenFrame.Complete -> {
-                                    receivedComplete = true
-                                    if (accumulatedTokens != frame.completionTokens) {
-                                        throw BindXException(
-                                            BindXError.ERROR_PIPE_TRUNCATED,
-                                            "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
-                                        )
-                                    }
-                                    statsDeferred.complete(
-                                        InferenceStats(
-                                            finishReason = frame.finishReason,
-                                            promptTokens = frame.promptTokens,
-                                            completionTokens = frame.completionTokens,
-                                            durationMs = frame.durationMs
-                                        )
-                                    )
-                                    isTerminal.set(true)
-                                    close()
-                                    return@use
-                                }
-                                is TokenFrame.Error -> {
-                                    isTerminal.set(true)
-                                    val ex = requestFailure(frame.errorCode, frame.errorMessage)
-                                    statsDeferred.completeExceptionally(ex)
-                                    close(ex)
-                                    return@use
-                                }
-                            }
-                        }
-                    } else {
-                        // Pure payload raw streaming (IPC-02.3).
-                        // Stateful UTF-8 decode: a read() boundary can split a multi-byte
-                        // character (e.g. emoji in LLM text).
-                        val reader = InputStreamReader(inputStream, Charsets.UTF_8)
-                        val buf = CharArray(16384)
-                        while (true) {
-                            val read = reader.read(buf)
-                            if (read == -1) break
-                            val text = String(buf, 0, read)
-                            accumulatedTokens++
-                            this@callbackFlow.send(text)
-                        }
-                    }
-                }
-
-                if (isFramed && !receivedComplete && !isTerminal.get()) {
-                    throw BindXException(
-                        BindXError.ERROR_PIPE_TRUNCATED,
-                        "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
-                    )
-                }
-
-                if (!isFramed && !isTerminal.get()) {
-                    val stats = try {
-                        withTimeoutOrNull(500L) {
-                            statsDeferred.await()
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (stats == null) {
-                        if (!isTerminal.get()) {
-                            throw WorkerCrashedException(
-                                "Inference worker process died (pipe EOF without AIDL onComplete)"
-                            )
-                        }
-                    } else {
-                        isTerminal.set(true)
-                        close()
-                    }
-                }
-            } catch (e: CancellationException) {
-                // Flow cancelled by consumer; exit cleanly without marking terminal error
-            } catch (e: DeadObjectException) {
-                isTerminal.set(true)
-                close(daemonTerminated("Daemon terminated during inference: ${e.message}"))
-            } catch (e: Exception) {
-                isTerminal.set(true)
-                close(e)
-            } finally {
-                try { pfd.close() } catch (_: Exception) {}
-            }
-        }
+        val readerJob = launchTokenPipeReader(
+            pfd = pfd,
+            isTerminal = isTerminal,
+            statsDeferred = statsDeferred,
+            sink = TokenPipeSink(onText = { text -> send(text) }),
+            requestFailure = ::requestFailure,
+            daemonTerminated = ::daemonTerminated,
+        )
 
         awaitClose {
             readerJob.cancel()
@@ -597,150 +475,36 @@ class BindXClient(
             AudioMemoryHelper.closeAll(outgoing.audioMemories)
         }
 
-        val readerJob = launch(Dispatchers.IO) {
-            var accumulatedTokens = 0
-            var receivedComplete = false
-            var isFramed = false
-            try {
-                val bis = BufferedInputStream(TokenPipeHelper.openInputStream(pfd))
-                bis.use { inputStream ->
-                    bis.mark(5)
-                    val b0 = bis.read()
-                    if (b0 != -1) {
-                        val b1 = bis.read()
-                        val b2 = bis.read()
-                        val b3 = bis.read()
-                        val tag = bis.read()
-                        bis.reset()
-                        if (b0 == 0 && b1 == 0 && tag in 1..4) {
-                            isFramed = true
-                        }
-                    }
-
-                    if (isFramed) {
-                        while (true) {
-                            val frame = try {
-                                TokenPipeHelper.readNextFrame(inputStream)
-                            } catch (e: Exception) {
-                                throw BindXException(
-                                    BindXError.ERROR_PIPE_TRUNCATED,
-                                    "Pipe read error before completion: ${e.message}"
-                                )
-                            } ?: break
-
-                            when (frame) {
-                                is TokenFrame.Chunk -> {
-                                    accumulatedTokens++
-                                    this@callbackFlow.send(InferenceEvent.Token(frame.text))
-                                }
-                                is TokenFrame.Flush -> {
-                                    // Frame boundary flush
-                                }
-                                is TokenFrame.Complete -> {
-                                    receivedComplete = true
-                                    if (accumulatedTokens != frame.completionTokens) {
-                                        throw BindXException(
-                                            BindXError.ERROR_PIPE_TRUNCATED,
-                                            "Token count drain assertion failed: expected ${frame.completionTokens}, received $accumulatedTokens"
-                                        )
-                                    }
-                                    val synthStats = InferenceStats(
-                                        finishReason = frame.finishReason,
-                                        promptTokens = frame.promptTokens,
-                                        completionTokens = frame.completionTokens,
-                                        durationMs = frame.durationMs
-                                    )
-                                    statsDeferred.complete(synthStats)
-                                    isTerminal.set(true)
-                                    trySend(
-                                        InferenceEvent.Complete(
-                                            finishReason = frame.finishReason,
-                                            promptTokens = frame.promptTokens,
-                                            completionTokens = frame.completionTokens,
-                                            durationMs = frame.durationMs,
-                                            stats = synthStats
-                                        )
-                                    )
-                                    close()
-                                    return@use
-                                }
-                                is TokenFrame.Error -> {
-                                    isTerminal.set(true)
-                                    trySend(InferenceEvent.Error(frame.errorCode, frame.errorMessage))
-                                    val ex = requestFailure(frame.errorCode, frame.errorMessage)
-                                    statsDeferred.completeExceptionally(ex)
-                                    close(ex)
-                                    return@use
-                                }
-                            }
-                        }
-                    } else {
-                        // Pure payload raw streaming (IPC-02.3).
-                        // Stateful UTF-8 decode: a read() boundary can split a multi-byte
-                        // character. Token = arbitrary stream slice, NOT one worker message.
-                        // TEXT_TO_IMAGE writes nothing here: progress,
-                        // previews, and the final image arrive as typed Lane 1 events.
-                        val reader = InputStreamReader(inputStream, Charsets.UTF_8)
-                        val buf = CharArray(16384)
-                        while (true) {
-                            val read = reader.read(buf)
-                            if (read == -1) break
-                            val text = String(buf, 0, read)
-                            accumulatedTokens++
-                            this@callbackFlow.send(InferenceEvent.Token(text))
-                        }
-                    }
-                }
-
-                if (isFramed && !receivedComplete && !isTerminal.get()) {
-                    throw BindXException(
-                        BindXError.ERROR_PIPE_TRUNCATED,
-                        "Pipe closed with premature EOF before receiving COMPLETE frame (accumulated $accumulatedTokens tokens)"
-                    )
-                }
-
-                if (!isFramed && !isTerminal.get()) {
-                    val stats = try {
-                        withTimeoutOrNull(500L) {
-                            statsDeferred.await()
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (stats == null) {
-                        if (!isTerminal.get()) {
-                            val detail = "Inference worker process died (pipe EOF without AIDL onComplete)"
-                            trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
-                            throw WorkerCrashedException(detail)
-                        }
-                    } else {
-                        isTerminal.set(true)
-                        trySend(
-                            InferenceEvent.Complete(
-                                finishReason = stats.finishReason,
-                                promptTokens = stats.promptTokens,
-                                completionTokens = stats.completionTokens,
-                                durationMs = stats.durationMs,
-                                stats = stats
-                            )
+        val readerJob = launchTokenPipeReader(
+            pfd = pfd,
+            isTerminal = isTerminal,
+            statsDeferred = statsDeferred,
+            sink = TokenPipeSink(
+                onText = { text -> send(InferenceEvent.Token(text)) },
+                onComplete = { stats ->
+                    trySend(
+                        InferenceEvent.Complete(
+                            finishReason = stats.finishReason,
+                            promptTokens = stats.promptTokens,
+                            completionTokens = stats.completionTokens,
+                            durationMs = stats.durationMs,
+                            stats = stats
                         )
-                        close()
-                    }
-                }
-            } catch (e: CancellationException) {
-                // Flow cancelled by consumer; exit cleanly without marking terminal error
-            } catch (e: DeadObjectException) {
-                isTerminal.set(true)
-                val detail = "Daemon terminated during inference: ${e.message}"
-                trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
-                close(daemonTerminated(detail))
-            } catch (e: Exception) {
-                isTerminal.set(true)
-                close(e)
-            } finally {
-                try { pfd.close() } catch (_: Exception) {}
-            }
-        }
+                    )
+                },
+                onFramedError = { code, message ->
+                    trySend(InferenceEvent.Error(code, message))
+                },
+                onWorkerCrashed = { detail ->
+                    trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
+                },
+                onDaemonDied = { detail ->
+                    trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
+                },
+            ),
+            requestFailure = ::requestFailure,
+            daemonTerminated = ::daemonTerminated,
+        )
 
         awaitClose {
             readerJob.cancel()
@@ -807,72 +571,15 @@ class BindXClient(
             }
         }
 
-        val audioMemory = try {
-            service.startAudioStream(request, callback)
-        } catch (e: Exception) {
-            close(e)
-            return@callbackFlow
-        }
-        if (audioMemory == null) {
-            close(requestFailure(BindXError.ERROR_INTERNAL, "Failed to allocate audio SharedMemory ring buffer"))
-            return@callbackFlow
-        }
-        val mapped = try {
-            AudioRingMemoryHelper.mapReadWrite(audioMemory)
-        } catch (e: Exception) {
-            AudioRingMemoryHelper.discard(audioMemory)
-            close(e)
-            return@callbackFlow
-        }
-
-        val cleanedUp = AtomicBoolean(false)
-        val cleanupMemory = {
-            if (cleanedUp.compareAndSet(false, true)) {
-                try { mapped.close() } catch (_: Exception) {}
-                AudioRingMemoryHelper.discard(audioMemory)
-            }
-        }
-
-        val chunkJob = launch {
-            try {
-                // Do not push PCM until the worker/model signals ready (cold-start ring overrun).
-                ready.await()
-                if (isTerminal.get()) return@launch
-                var bytesWritten = 0L
-                chunks.collect { chunk ->
-                    val pcm = chunk.pcmData
-                    if (pcm.isNotEmpty()) {
-                        bytesWritten = AudioRingMemoryHelper.writeCircular(
-                            buffer = mapped.byteBuffer,
-                            pcmData = pcm,
-                            writeOffset = bytesWritten,
-                        )
-                        service.advanceAudioWritePointer(request.requestId, bytesWritten)
-                    }
-                    if (chunk.isLast) {
-                        service.endAudioStream(request.requestId)
-                    }
-                }
-                service.endAudioStream(request.requestId)
-            } catch (e: Exception) {
-                try {
-                    service.cancelInference(request.requestId)
-                } catch (_: Exception) {}
-                close(e)
-            } finally {
-                cleanupMemory()
-            }
-        }
-
-        awaitClose {
-            chunkJob.cancel()
-            cleanupMemory()
-            if (!isTerminal.get()) {
-                try {
-                    service.cancelInference(request.requestId)
-                } catch (_: Exception) {}
-            }
-        }
+        pumpAudioRing(
+            service = service,
+            request = request,
+            chunks = chunks,
+            isTerminal = isTerminal,
+            ready = ready,
+            callback = callback,
+            requestFailure = ::requestFailure,
+        )
     }
 
     /**
@@ -945,72 +652,15 @@ class BindXClient(
             }
         }
 
-        val audioMemory = try {
-            service.startAudioStream(request, callback)
-        } catch (e: Exception) {
-            close(e)
-            return@callbackFlow
-        }
-        if (audioMemory == null) {
-            close(requestFailure(BindXError.ERROR_INTERNAL, "Failed to allocate audio SharedMemory ring buffer"))
-            return@callbackFlow
-        }
-        val mapped = try {
-            AudioRingMemoryHelper.mapReadWrite(audioMemory)
-        } catch (e: Exception) {
-            AudioRingMemoryHelper.discard(audioMemory)
-            close(e)
-            return@callbackFlow
-        }
-
-        val cleanedUp = AtomicBoolean(false)
-        val cleanupMemory = {
-            if (cleanedUp.compareAndSet(false, true)) {
-                try { mapped.close() } catch (_: Exception) {}
-                AudioRingMemoryHelper.discard(audioMemory)
-            }
-        }
-
-        val chunkJob = launch {
-            try {
-                // Gate chunk writes until STT worker/model is ready (avoids 64KB ring overrun).
-                ready.await()
-                if (isTerminal.get()) return@launch
-                var bytesWritten = 0L
-                chunks.collect { chunk ->
-                    val pcm = chunk.pcmData
-                    if (pcm.isNotEmpty()) {
-                        bytesWritten = AudioRingMemoryHelper.writeCircular(
-                            buffer = mapped.byteBuffer,
-                            pcmData = pcm,
-                            writeOffset = bytesWritten,
-                        )
-                        service.advanceAudioWritePointer(request.requestId, bytesWritten)
-                    }
-                    if (chunk.isLast) {
-                        service.endAudioStream(request.requestId)
-                    }
-                }
-                service.endAudioStream(request.requestId)
-            } catch (e: Exception) {
-                try {
-                    service.cancelInference(request.requestId)
-                } catch (_: Exception) {}
-                close(e)
-            } finally {
-                cleanupMemory()
-            }
-        }
-
-        awaitClose {
-            chunkJob.cancel()
-            cleanupMemory()
-            if (!isTerminal.get()) {
-                try {
-                    service.cancelInference(request.requestId)
-                } catch (_: Exception) {}
-            }
-        }
+        pumpAudioRing(
+            service = service,
+            request = request,
+            chunks = chunks,
+            isTerminal = isTerminal,
+            ready = ready,
+            callback = callback,
+            requestFailure = ::requestFailure,
+        )
     }
 
     fun getAvailableModels(modality: String = Modality.TEXT_LLM): List<DiscoveredModel> {
@@ -1053,20 +703,8 @@ class BindXClient(
      * Preferred Hub STT path from installed models.
      * Streaming Sherpa wins over batch Whisper when both are present.
      */
-    fun preferredSttMode(): HubSttMode {
-        val stt = getAvailableModels(Modality.STT)
-        if (stt.any { it.sttMode.equals(HubSttMode.STREAMING.json, ignoreCase = true) }) {
-            return HubSttMode.STREAMING
-        }
-        if (stt.any { it.sttMode.equals(HubSttMode.BATCH.json, ignoreCase = true) }) {
-            return HubSttMode.BATCH
-        }
-        // Legacy catalogs without sttMode: capability alone means some STT exists — treat as batch.
-        if (stt.isNotEmpty() || hasCapability(Modality.STT)) {
-            return HubSttMode.BATCH
-        }
-        return HubSttMode.NONE
-    }
+    fun preferredSttMode(): HubSttMode =
+        resolvePreferredSttMode(getAvailableModels(Modality.STT)) { hasCapability(Modality.STT) }
 
     companion object {
         /** Client-minted session id. The daemon namespaces it with the calling uid and package. */
