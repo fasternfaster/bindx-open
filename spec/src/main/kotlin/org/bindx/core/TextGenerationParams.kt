@@ -20,10 +20,16 @@ data class TextGenerationParams(
     val maxThoughtTokens: Int? = null,
     /** Thinking effort tier ("off", "low", "med", "high", "custom"). Null = unset (Hub tier applies). */
     val thoughtTier: String? = null,
+    /** Top-k. Null or <= 0 = unset (0 is not a valid app ask). */
+    val topK: Int? = null,
+    /** Top-p. Null = unset. 0 is a real ask, so it stays distinct from unset. */
+    val topP: Float? = null,
 ) : Parcelable {
     fun hasTemperature(): Boolean = temperature != null
     fun hasMaxTokens(): Boolean = maxTokens != null && maxTokens > 0
     fun hasApplyChatTemplate(): Boolean = applyChatTemplate != null
     fun hasMaxThoughtTokens(): Boolean = maxThoughtTokens != null
     fun hasThoughtTier(): Boolean = !thoughtTier.isNullOrBlank()
+    fun hasTopK(): Boolean = topK != null && topK > 0
+    fun hasTopP(): Boolean = topP != null
 }

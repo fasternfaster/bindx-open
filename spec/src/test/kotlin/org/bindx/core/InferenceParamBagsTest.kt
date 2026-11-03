@@ -33,14 +33,28 @@ class InferenceParamBagsTest {
         assertFalse(unset.hasApplyChatTemplate())
         assertFalse(unset.hasMaxThoughtTokens())
         assertFalse(unset.hasThoughtTier())
+        assertFalse(unset.hasTopK())
+        assertFalse(unset.hasTopP())
+        assertFalse(TextGenerationParams(topK = 0).hasTopK())
 
-        val set = TextGenerationParams(temperature = 0.7f, maxTokens = 512, applyChatTemplate = false, maxThoughtTokens = 128)
+        val set = TextGenerationParams(
+            temperature = 0.7f,
+            maxTokens = 512,
+            applyChatTemplate = false,
+            maxThoughtTokens = 128,
+            topK = 40,
+            topP = 0f,
+        )
         assertTrue(set.hasTemperature())
         assertTrue(set.hasMaxTokens())
         assertTrue(set.hasApplyChatTemplate())
         assertTrue(set.hasMaxThoughtTokens())
+        assertTrue(set.hasTopK())
+        assertTrue(set.hasTopP())
         assertEquals(false, set.applyChatTemplate)
         assertEquals(128, set.maxThoughtTokens)
+        assertEquals(40, set.topK)
+        assertEquals(0f, set.topP!!, 0f)
         assertTrue(set.copy(thoughtTier = "high").hasThoughtTier())
         assertEquals("high", set.copy(thoughtTier = "high").thoughtTier)
     }
