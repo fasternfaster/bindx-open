@@ -713,8 +713,86 @@ class BindXClient(
         const val BINDX_RUNTIME_PACKAGE = "org.bindx.runtime"
         const val BINDX_ACTION = "org.bindx.runtime.service.BIND"
 
+        const val BINDX_MANAGER_PACKAGE = "org.bindx.manager"
+        const val ACTION_DOWNLOAD_MODEL = "org.bindx.manager.action.DOWNLOAD_MODEL"
+        const val ACTION_FULFILL_RECIPE = "org.bindx.manager.action.FULFILL_RECIPE"
+        const val EXTRA_MODEL_ID = "EXTRA_MODEL_ID"
+        const val EXTRA_MODALITY = "EXTRA_MODALITY"
+        const val EXTRA_PACKAGE_PAYLOAD = "EXTRA_PACKAGE_PAYLOAD"
+        const val EXTRA_CALLING_APP_NAME = "EXTRA_CALLING_APP_NAME"
+
         fun isInstalled(context: Context): Boolean {
             return isPackageInstalled(context, BINDX_RUNTIME_PACKAGE)
+        }
+
+        fun isManagerInstalled(context: Context): Boolean {
+            return isPackageInstalled(context, BINDX_MANAGER_PACKAGE)
+        }
+
+        fun openManagerInstallPage(context: Context) {
+            val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$BINDX_MANAGER_PACKAGE")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(marketIntent)
+            } catch (_: Exception) {
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$BINDX_MANAGER_PACKAGE"),
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    context.startActivity(webIntent)
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "BindX Model Manager is required. Please install BindX Manager APK.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+
+        fun buildDownloadIntent(
+            modelId: String? = null,
+            modality: String? = null,
+            callingAppName: String? = null,
+            packagePayload: String? = null,
+        ): Intent = Intent(ACTION_DOWNLOAD_MODEL).apply {
+            setPackage(BINDX_MANAGER_PACKAGE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (modelId != null) putExtra(EXTRA_MODEL_ID, modelId)
+            if (modality != null) putExtra(EXTRA_MODALITY, modality)
+            if (callingAppName != null) putExtra(EXTRA_CALLING_APP_NAME, callingAppName)
+            if (packagePayload != null) putExtra(EXTRA_PACKAGE_PAYLOAD, packagePayload)
+        }
+
+        fun openModelDownload(
+            context: Context,
+            modelId: String? = null,
+            modality: String? = null,
+            callingAppName: String? = null,
+            packagePayload: String? = null,
+        ): Boolean {
+            val intent = buildDownloadIntent(modelId, modality, callingAppName, packagePayload)
+            return try {
+                context.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun openManager(context: Context): Boolean {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(BINDX_MANAGER_PACKAGE)
+            return if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+                true
+            } else {
+                false
+            }
         }
 
         private fun isPackageInstalled(context: Context, packageName: String): Boolean {
