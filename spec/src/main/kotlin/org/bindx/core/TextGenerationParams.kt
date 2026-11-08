@@ -26,6 +26,8 @@ data class TextGenerationParams(
     val topP: Float? = null,
     /** When true, stream coupled mixed audio simultaneously with text (LFM3 Omni / Audio). */
     val mixedAudio: Boolean? = null,
+    /** Voice prompt/preset for mixed audio (e.g. "Male (US)", "Female (US)"). */
+    val mixedVoice: String? = null,
 ) : Parcelable {
     fun hasTemperature(): Boolean = temperature != null
     fun hasMaxTokens(): Boolean = maxTokens != null && maxTokens > 0
