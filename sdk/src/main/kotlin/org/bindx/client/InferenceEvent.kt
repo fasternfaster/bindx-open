@@ -139,4 +139,18 @@ sealed class InferenceEvent {
      * The collector owns [GeneratedImage.imageFd]: copy the bytes it needs, then close it.
      */
     data class ImageReady(val image: GeneratedImage) : InferenceEvent()
+
+    /**
+     * Mixed-modality speech audio chunk (TTS-01.3).
+     * Raw 16-bit mono PCM bytes and sample rate (e.g. 24000 Hz).
+     */
+    data class AudioChunk(val pcm: ByteArray, val sampleRate: Int) : InferenceEvent() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is AudioChunk) return false
+            return sampleRate == other.sampleRate && pcm.contentEquals(other.pcm)
+        }
+
+        override fun hashCode(): Int = 31 * pcm.contentHashCode() + sampleRate
+    }
 }

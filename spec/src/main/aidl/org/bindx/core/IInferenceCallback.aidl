@@ -49,4 +49,9 @@ oneway interface IInferenceCallback {
      * Not a status code. Not a Lane 2 write.
      */
     void onPrefill(int promptTokens, long prefillMs);
+    /**
+     * TTS-01.3: raw audio PCM chunk produced during mixed-modality inference (e.g. LFM3-Audio / LFM3-Omni).
+     * 16-bit mono PCM.
+     */
+    void onAudioChunk(in byte[] pcm, int sampleRate);
 }

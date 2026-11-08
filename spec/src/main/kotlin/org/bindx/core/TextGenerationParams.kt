@@ -24,6 +24,8 @@ data class TextGenerationParams(
     val topK: Int? = null,
     /** Top-p. Null = unset. 0 is a real ask, so it stays distinct from unset. */
     val topP: Float? = null,
+    /** When true, stream coupled mixed audio simultaneously with text (LFM3 Omni / Audio). */
+    val mixedAudio: Boolean? = null,
 ) : Parcelable {
     fun hasTemperature(): Boolean = temperature != null
     fun hasMaxTokens(): Boolean = maxTokens != null && maxTokens > 0
@@ -32,4 +34,5 @@ data class TextGenerationParams(
     fun hasThoughtTier(): Boolean = !thoughtTier.isNullOrBlank()
     fun hasTopK(): Boolean = topK != null && topK > 0
     fun hasTopP(): Boolean = topP != null
+    fun hasMixedAudio(): Boolean = mixedAudio != null
 }

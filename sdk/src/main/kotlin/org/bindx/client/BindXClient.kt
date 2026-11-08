@@ -231,6 +231,10 @@ class BindXClient(
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {
                 // Token-only Flow; the user-bubble line reads this from streamEvents().
             }
+
+            override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {
+                // Token-only Flow; audio is available via streamEvents().
+            }
         }
 
         val pfd = try {
@@ -446,6 +450,10 @@ class BindXClient(
 
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {
                 trySend(InferenceEvent.Prefill(promptTokens, prefillMs))
+            }
+
+            override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {
+                trySend(InferenceEvent.AudioChunk(pcm, sampleRate))
             }
         }
 
