@@ -66,4 +66,11 @@ interface IBindXService {
      * a model kept warm between turns, or one in a running turn. Empty when nothing is loaded.
      */
     List<String> getResidentModalities();
+
+    /**
+     * Playback backlog for coupled LFM speech. [queuedAudioMs] is unplayed WAV.
+     * [unsentChars] is speech text not yet inside a TTS request. A negative value
+     * means the client is not reporting, and the worker keeps sentence-boundary yields.
+     */
+    oneway void reportSpeechPace(int queuedAudioMs, int unsentChars);
 }

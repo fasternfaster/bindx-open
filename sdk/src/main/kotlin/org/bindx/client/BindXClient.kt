@@ -138,6 +138,17 @@ class BindXClient(
     fun getResidentModalities(): List<String> = service.getResidentModalities()
 
     /**
+     * Unplayed WAV and speech text not yet sent to TTS. Negative values clear the report.
+     * A failure is ignored: the worker then keeps sentence-boundary yields.
+     */
+    fun reportSpeechPace(queuedAudioMs: Int, unsentChars: Int) {
+        try {
+            service.reportSpeechPace(queuedAudioMs, unsentChars)
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
      * Primary API: Stream token strings directly using Kotlin Coroutines Flow.
      */
     fun prompt(
