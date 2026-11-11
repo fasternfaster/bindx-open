@@ -19,6 +19,10 @@ class ModelDownloadHandshakeTest {
         assertEquals("EXTRA_MODALITY", BindXClient.EXTRA_MODALITY)
         assertEquals("EXTRA_PACKAGE_PAYLOAD", BindXClient.EXTRA_PACKAGE_PAYLOAD)
         assertEquals("EXTRA_CALLING_APP_NAME", BindXClient.EXTRA_CALLING_APP_NAME)
+        assertEquals("org.bindx.manager.OPEN_MODEL_ID", BindXClient.EXTRA_OPEN_MODEL_ID)
+        assertEquals("org.bindx.manager.MODEL_SHA256", BindXClient.EXTRA_MODEL_SHA256)
+        assertEquals("org.bindx.manager.MODEL_FILE", BindXClient.EXTRA_MODEL_FILE)
+        assertEquals("org.bindx.manager.ui.MainActivity", BindXClient.MANAGER_ACTIVITY)
     }
 
     @Test
@@ -43,6 +47,16 @@ class ModelDownloadHandshakeTest {
             callingAppName = "BindX Service",
             packagePayload = "{\"id\":\"qwen2.5-0.5b-instruct-q4_k_m\"}",
         )
+
+        assertTrue(result)
+        verify { mockContext.startActivity(any()) }
+    }
+
+    @Test
+    fun testOpenModelDetailsInvokesStartActivity() {
+        val mockContext = mockk<Context>(relaxed = true)
+
+        val result = BindXClient.openModelDetails(mockContext, "gemma-4-E4B-it")
 
         assertTrue(result)
         verify { mockContext.startActivity(any()) }

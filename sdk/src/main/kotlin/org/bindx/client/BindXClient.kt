@@ -39,6 +39,7 @@ import org.bindx.core.InferenceStats
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenPipeHelper
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -67,6 +68,10 @@ data class DiscoveredModel(
     val ttsRules: String = "",
     /** The model's saved acceleration setting as a request profile (AUTO / GPU / NPU / CPU); empty if the daemon does not report it. */
     val acceleration: String = "",
+    /** SHA-256 of the weight files already hashed. Empty until the daemon finishes a file. */
+    val fileSha256s: List<String> = emptyList(),
+    /** False while the daemon is still hashing this model's files. Missing JSON counts as settled. */
+    val digestSettled: Boolean = true,
 )
 
 /**
@@ -711,6 +716,10 @@ class BindXClient(
                         } ?: emptyList(),
                         ttsRules = obj.optString("ttsRules", ""),
                         acceleration = obj.optString("acceleration", ""),
+                        fileSha256s = obj.optJSONArray("fileSha256s")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                        } ?: emptyList(),
+                        digestSettled = obj.optBoolean("digestSettled", true),
                     )
                 )
             }
@@ -867,6 +876,14 @@ class BindXClient(
         const val EXTRA_TUNE_FOCUS = "EXTRA_TUNE_FOCUS"
         const val TUNE_FOCUS_MAX_TOKENS = "max_tokens"
 
+        /** Opens BindX Model Manager on this model's details card. */
+        const val EXTRA_OPEN_MODEL_ID = "org.bindx.manager.OPEN_MODEL_ID"
+        /** Comma-separated SHA-256 digests of the local weight files. The manager matches these before the model id. */
+        const val EXTRA_MODEL_SHA256 = "org.bindx.manager.MODEL_SHA256"
+        /** JSON description of an installed file that may not be in the catalog: name, modality, tier, sizeBytes, format, contextWindow, modalitiesCsv. */
+        const val EXTRA_MODEL_FILE = "org.bindx.manager.MODEL_FILE"
+        const val MANAGER_ACTIVITY = "org.bindx.manager.ui.MainActivity"
+
         /**
          * Opens the BindX Hub on [modelId]'s tuning sheet, scrolled to and highlighting the [focus] control
          * (for example [TUNE_FOCUS_MAX_TOKENS]). Falls back to the install page when the Hub is missing.
@@ -880,6 +897,54 @@ class BindXClient(
                 context.startActivity(launchIntent)
             } else {
                 openInstallPage(context)
+            }
+        }
+
+        /**
+         * Opens BindX Model Manager on the catalog card for [modelId].
+         * [sha256s] are the local file digests. The manager prefers those over the id.
+         * The display fields describe the installed file when it is not in the catalog.
+         * Returns false when Model Manager is not installed.
+         */
+        fun openModelDetails(
+            context: Context,
+            modelId: String,
+            sha256s: Collection<String> = emptyList(),
+            displayName: String = "",
+            modality: String = "",
+            tier: String = "",
+            sizeBytes: Long = 0L,
+            format: String = "",
+            contextWindow: Int = 0,
+            modalitiesCsv: String = "",
+            hfRepo: String = "",
+            downloadUrl: String = "",
+            fileName: String = "",
+        ): Boolean {
+            val digest = sha256s.map { it.trim() }.filter { it.isNotBlank() }.joinToString(",")
+            val file = JSONObject()
+            if (displayName.isNotBlank()) file.put("name", displayName)
+            if (modality.isNotBlank()) file.put("modality", modality)
+            if (tier.isNotBlank()) file.put("tier", tier)
+            if (sizeBytes > 0L) file.put("sizeBytes", sizeBytes)
+            if (format.isNotBlank()) file.put("format", format)
+            if (contextWindow > 0) file.put("contextWindow", contextWindow)
+            if (modalitiesCsv.isNotBlank()) file.put("modalitiesCsv", modalitiesCsv)
+            if (hfRepo.isNotBlank()) file.put("hfRepo", hfRepo)
+            if (downloadUrl.isNotBlank()) file.put("downloadUrl", downloadUrl)
+            if (fileName.isNotBlank()) file.put("fileName", fileName)
+            val intent = Intent().apply {
+                component = ComponentName(BINDX_MANAGER_PACKAGE, MANAGER_ACTIVITY)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                if (modelId.isNotBlank()) putExtra(EXTRA_OPEN_MODEL_ID, modelId)
+                if (digest.isNotBlank()) putExtra(EXTRA_MODEL_SHA256, digest)
+                if (file.length() > 0) putExtra(EXTRA_MODEL_FILE, file.toString())
+            }
+            return try {
+                context.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
             }
         }
 
