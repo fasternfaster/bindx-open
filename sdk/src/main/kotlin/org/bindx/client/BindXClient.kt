@@ -542,6 +542,120 @@ class BindXClient(
     }
 
     /**
+     * Load [modelId] for [modality] and return. No prompt is sent, and the Hub writes no Inspector row.
+     * Events are status, completion, and errors. Anything the worker emits while warming a speech
+     * graph is discarded.
+     *
+     * [voice] is the speech-out voice for a model that speaks through its own weights. Text and
+     * ONNX voices ignore it.
+     */
+    fun load(
+        modelId: String,
+        modality: String = Modality.TEXT_LLM,
+        voice: String? = null,
+    ): Flow<InferenceEvent> = callbackFlow {
+        val requestId = UUID.randomUUID().toString()
+        val isTerminal = AtomicBoolean(false)
+        val statsDeferred = CompletableDeferred<InferenceStats>()
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String) {
+                trySend(InferenceEvent.Routing(route))
+            }
+
+            override fun onComplete(stats: InferenceStats) {
+                statsDeferred.complete(stats)
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String) {
+                isTerminal.set(true)
+                trySend(InferenceEvent.Error(errorCode, errorMessage))
+                val ex = requestFailure(errorCode, errorMessage)
+                statsDeferred.completeExceptionally(ex)
+                close(ex)
+            }
+
+            override fun onConsentRequired(consentIntent: Intent) {
+                try {
+                    consentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(consentIntent)
+                } catch (_: Exception) {}
+                trySend(InferenceEvent.ConsentRequired(consentIntent))
+            }
+
+            override fun onParamsAcknowledged(ack: InferenceAck) {}
+
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                trySend(InferenceEvent.StatusUpdate(statusCode, detailMessage, elapsedMillis))
+            }
+
+            override fun onDiffusionProgress(progress: DiffusionProgress) {}
+
+            override fun onDiffusionPreview(preview: DiffusionPreview) {}
+
+            override fun onImageGenerated(image: GeneratedImage) {
+                closeImageFd(image)
+            }
+
+            override fun onContextTokens(contextTokens: Int) {}
+
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+
+            override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {}
+        }
+
+        val pfd = try {
+            service.loadModel(requestId, modelId, modality, voice.orEmpty(), callback)
+        } catch (e: DeadObjectException) {
+            close(daemonTerminated("Daemon terminated during loadModel: ${e.message}"))
+            return@callbackFlow
+        } catch (e: Exception) {
+            close(e)
+            return@callbackFlow
+        }
+
+        val readerJob = launchTokenPipeReader(
+            pfd = pfd,
+            isTerminal = isTerminal,
+            statsDeferred = statsDeferred,
+            sink = TokenPipeSink(
+                onText = { _ -> },
+                onComplete = { stats ->
+                    trySend(
+                        InferenceEvent.Complete(
+                            finishReason = stats.finishReason,
+                            promptTokens = stats.promptTokens,
+                            completionTokens = stats.completionTokens,
+                            durationMs = stats.durationMs,
+                            stats = stats,
+                        ),
+                    )
+                },
+                onFramedError = { code, message ->
+                    trySend(InferenceEvent.Error(code, message))
+                },
+                onWorkerCrashed = { detail ->
+                    trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
+                },
+                onDaemonDied = { detail ->
+                    trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
+                },
+            ),
+            requestFailure = ::requestFailure,
+            daemonTerminated = ::daemonTerminated,
+        )
+
+        awaitClose {
+            readerJob.cancel()
+            TokenPipeHelper.closePipe(pfd)
+            if (!isTerminal.get()) {
+                try {
+                    service.cancelInference(requestId)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
      * Primary Streaming STT API: Stream 16 kHz audio chunks and receive transcribed tokens directly.
      *
      * @param chunks Flow of [AudioChunk]s (500ms sliding windows of 16 kHz 16-bit mono linear PCM).

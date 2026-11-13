@@ -24,6 +24,17 @@ interface IBindXService {
      * Returns a ParcelFileDescriptor read-end for outbound token streaming (IPC-02.3).
      */
     ParcelFileDescriptor streamInference(in InferenceRequest request, in IInferenceCallback callback);
+
+    /**
+     * Load a model into the inference worker and return. No prompt is accepted.
+     * The Hub writes no Inspector row for this call.
+     * modality is TEXT_LLM, STT, or TTS. STT builds that model's speech-in encoder.
+     * TTS opens the voice. voice is the speech-out voice, or empty.
+     * Status and completion use the same callback and pipe as streamInference.
+     * Bytes on the pipe are warmup residue, not a prompt.
+     */
+    ParcelFileDescriptor loadModel(String requestId, String modelId, String modality, String voice, in IInferenceCallback callback);
+
     void cancelInference(String requestId);
 
     /**

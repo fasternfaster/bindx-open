@@ -317,6 +317,38 @@ class BindXClientTest {
     }
 
     @Test
+    fun loadSendsNoPromptAndDropsWarmupBytes() = runTest {
+        val model = slot<String>()
+        val modality = slot<String>()
+        val voice = slot<String>()
+        every {
+            mockService.loadModel(any(), capture(model), capture(modality), capture(voice), any())
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                writer.writeChunk("Hi.")
+                writer.writeComplete(0, 1, 1L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        client.load("qwen", Modality.TEXT_LLM, voice = "Female (US)").test {
+            assertEquals(InferenceEvent.Complete("STOP", 0, 1, 1L), awaitItem())
+            awaitComplete()
+        }
+        assertEquals("qwen", model.captured)
+        assertEquals(Modality.TEXT_LLM, modality.captured)
+        assertEquals("Female (US)", voice.captured)
+        verify(exactly = 0) { mockService.streamInference(any(), any()) }
+    }
+
+    @Test
     fun testStreamAudioReceivesTokensAndCompletes() = runTest {
         val callbackSlot = slot<IAudioStreamCallback>()
         val requestSlot = slot<InferenceRequest>()

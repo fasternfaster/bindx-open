@@ -89,7 +89,10 @@ data class InferenceRequest(
     val audioMemories: List<SharedMemory> = emptyList(),
     val framesAreVideo: Boolean = false,
     val acceleration: @WriteWith<OptionalStringParceler> String? = null,
-) : Parcelable
+) : Parcelable {
+    /** A preload has no prompt. A silent turn is the caller's own record. Neither is an Inspector row. */
+    fun writesInspectorRow(): Boolean = executionMode != ExecutionMode.PRELOAD && !silent
+}
 
 /** Per-request acceleration profiles for [InferenceRequest.acceleration]. */
 object Acceleration {
