@@ -632,4 +632,54 @@ class BindXClientTest {
         assertEquals(id, java.util.UUID.fromString(id).toString())
         assertNotEquals(id, BindXClient.newSessionId())
     }
+
+    @Test
+    fun getAvailableModelsParsesCloudAndProviderMetadata() {
+        every { mockService.getAvailableModelsJson(Modality.TEXT_LLM) } returns """
+            [
+                {
+                    "id": "gpt-4o",
+                    "displayName": "GPT-4o",
+                    "modality": "TEXT_LLM",
+                    "tier": "LARGE",
+                    "sizeBytes": 0,
+                    "isResident": false,
+                    "contextWindow": 128000,
+                    "format": "API",
+                    "isCloud": true,
+                    "providerName": "OpenAI"
+                },
+                {
+                    "id": "local-llama",
+                    "displayName": "Llama 3.2 1B",
+                    "modality": "TEXT_LLM",
+                    "tier": "SMALL",
+                    "sizeBytes": 1234567,
+                    "isResident": true,
+                    "contextWindow": 4096,
+                    "format": "GGUF",
+                    "isCloud": false
+                }
+            ]
+        """.trimIndent()
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+        val models = client.getAvailableModels(Modality.TEXT_LLM)
+
+        assertEquals(2, models.size)
+        val cloud = models[0]
+        assertEquals("gpt-4o", cloud.id)
+        assertTrue(cloud.isCloud)
+        assertEquals("OpenAI", cloud.providerName)
+        assertEquals("API", cloud.format)
+        assertEquals(128000, cloud.contextWindow)
+
+        val local = models[1]
+        assertEquals("local-llama", local.id)
+        org.junit.Assert.assertFalse(local.isCloud)
+        assertEquals("", local.providerName)
+        assertEquals("GGUF", local.format)
+    }
 }

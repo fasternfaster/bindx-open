@@ -72,6 +72,10 @@ data class DiscoveredModel(
     val fileSha256s: List<String> = emptyList(),
     /** False while the daemon is still hashing this model's files. Missing JSON counts as settled. */
     val digestSettled: Boolean = true,
+    /** Whether this model routes across external Web API / Cloud endpoints (AST-05.10.4). */
+    val isCloud: Boolean = false,
+    /** External Web API provider / author name (e.g. OpenAI, Anthropic, OpenRouter, LM Studio). */
+    val providerName: String = "",
 )
 
 /**
@@ -834,6 +838,8 @@ class BindXClient(
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                         } ?: emptyList(),
                         digestSettled = obj.optBoolean("digestSettled", true),
+                        isCloud = obj.optBoolean("isCloud", false),
+                        providerName = obj.optString("providerName", ""),
                     )
                 )
             }
@@ -1005,7 +1011,7 @@ class BindXClient(
         fun openModelTuning(context: Context, modelId: String, focus: String? = null) {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(BINDX_RUNTIME_PACKAGE)
             if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 launchIntent.putExtra(EXTRA_TUNE_MODEL_ID, modelId)
                 if (focus != null) launchIntent.putExtra(EXTRA_TUNE_FOCUS, focus)
                 context.startActivity(launchIntent)
