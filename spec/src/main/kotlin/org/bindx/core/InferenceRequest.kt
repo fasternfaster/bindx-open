@@ -25,7 +25,7 @@ import kotlinx.parcelize.WriteWith
  * For image turns (`TEXT_TO_IMAGE`), [frameMemories] holds exactly one source image and
  * [maskMemory] the inpaint mask (white = repaint, black = keep), both on Lane 3 in the same frame format.
  *
- * [allowCloudFallback] remains a placeholder; selective remote escalation is future work.
+ * [allowWebApi] remains a placeholder; selective remote escalation is future work.
  *
  * [parentSessionId] and [branchId] are appended after [maxThoughtTokens].
  * A trunk leaves both null. A branch sends the forked-from session id and a stable branch id.
@@ -74,7 +74,7 @@ data class InferenceRequest(
     val preferredModelId: String? = null,
     val minTier: String = ModelTier.NANO,
     val executionMode: String = ExecutionMode.INTERACTIVE,
-    val allowCloudFallback: Boolean = false,
+    val allowWebApi: Boolean = true,
     val sessionId: String? = null,
     val promptPipe: ParcelFileDescriptor? = null,
     val frameMemories: List<SharedMemory> = emptyList(),

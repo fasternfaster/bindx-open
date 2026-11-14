@@ -46,7 +46,7 @@ object SpeechInTranscription {
             modality = Modality.TEXT_LLM,
             preferredModelId = modelId,
             executionMode = ExecutionMode.INTERACTIVE,
-            allowCloudFallback = false,
+            allowWebApi = false,
             sessionId = null,
             textParams = TextGenerationParams(maxTokens = MAX_TOKENS, maxThoughtTokens = 0),
             maxThoughtTokens = 0,
