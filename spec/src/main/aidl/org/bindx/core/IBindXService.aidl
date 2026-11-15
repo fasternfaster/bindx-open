@@ -84,4 +84,10 @@ interface IBindXService {
      * means the client is not reporting, and the worker keeps sentence-boundary yields.
      */
     oneway void reportSpeechPace(int queuedAudioMs, int unsentChars);
+
+    /**
+     * Unregisters an external Web API model from its provider endpoint (AST-05.10.5).
+     * Synchronizes Hub unregistration back to Model Manager.
+     */
+    boolean unregisterCloudModel(String endpointId, String modelId);
 }
