@@ -73,6 +73,12 @@ interface IBindXService {
     int countContextSuffix(String text);
 
     /**
+     * Whether the resident GGUF chat template can call tools.
+     * 1 yes, 0 no, -1 when no template is resident or a turn holds the model.
+     */
+    int templateSupportsTools();
+
+    /**
      * Modality codes ([Modality]) with an engine loaded in a live inference worker right now:
      * a model kept warm between turns, or one in a running turn. Empty when nothing is loaded.
      */

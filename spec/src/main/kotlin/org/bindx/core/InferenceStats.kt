@@ -38,6 +38,10 @@ import kotlinx.parcelize.Parcelize
  * transcript decode ([durationMs] minus [ttftMs]), without the load and the fixed text-prompt prefill.
  * Platform TTS is the synthesize-to-file wall clock (labelled so in the UI). 0 when the runtime
  * did not measure it. An older parcel that stops before it reads 0.
+ *
+ * [toolCallsJson] follows [generationMs]. It is a JSON array of `{id, name, arguments}` when the model's
+ * own template parsed a tool call and that call ended the generation. Empty when the reply is ordinary text.
+ * An older parcel that stops before it reads empty.
  */
 @Parcelize
 data class InferenceStats(
@@ -61,6 +65,7 @@ data class InferenceStats(
     val audioEncodeMs: Long = 0L,
     val peakRssKb: Long = 0L,
     val generationMs: Long = 0L,
+    val toolCallsJson: String = "",
 ) : Parcelable {
     private companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
@@ -84,6 +89,7 @@ data class InferenceStats(
             parcel.writeLong(audioEncodeMs)
             parcel.writeLong(peakRssKb)
             parcel.writeLong(generationMs)
+            parcel.writeString(toolCallsJson)
         }
 
         override fun create(parcel: Parcel): InferenceStats {
@@ -107,6 +113,7 @@ data class InferenceStats(
             val audioEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val peakRssKb = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val generationMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
+            val toolCallsJson = readOptionalString(parcel.dataAvail(), parcel::readString)
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -128,6 +135,7 @@ data class InferenceStats(
                 audioEncodeMs = audioEncodeMs,
                 peakRssKb = peakRssKb,
                 generationMs = generationMs,
+                toolCallsJson = toolCallsJson,
             )
         }
     }

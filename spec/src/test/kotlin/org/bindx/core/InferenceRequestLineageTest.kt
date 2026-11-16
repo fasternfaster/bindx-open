@@ -37,6 +37,9 @@ class InferenceRequestLineageTest {
         assertNull(readOptionalNullableString(8) { null })
         assertTrue(Acceleration.isKnown("NPU"))
         assertFalse(Acceleration.isKnown("gpu"))
+        assertNull(InferenceRequest(requestId = "r", prompt = "p").chatMessagesJson)
+        assertNull(InferenceRequest(requestId = "r", prompt = "p").toolsJson)
+        assertEquals("\u0001", InferenceRequest.CHAT_MESSAGES_IN_PROMPT)
     }
 
     @Test

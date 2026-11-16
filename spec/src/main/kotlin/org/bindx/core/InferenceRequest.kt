@@ -57,12 +57,18 @@ import kotlinx.parcelize.WriteWith
  * The prompt holds no marker for a video; the daemon places the clip before the text. An older parcel that
  * stops before it reads false.
  *
- * [acceleration] is written last. Null (the default) keeps the model's saved acceleration setting. One of
- * [Acceleration.ALL] runs this turn on that profile instead: [Acceleration.AUTO] is the default cascade,
- * [Acceleration.GPU], [Acceleration.NPU] and [Acceleration.CPU] require that hardware. The daemon refuses the
- * turn when the model or device cannot run the profile, or when the turn ends up on other hardware; it never
- * falls back. Text models only: a TTS, STT or image request that sets it is refused. An older parcel that stops
- * before it reads null.
+ * [acceleration] is written after [framesAreVideo]. Null (the default) keeps the model's saved acceleration
+ * setting. One of [Acceleration.ALL] runs this turn on that profile instead: [Acceleration.AUTO] is the default
+ * cascade, [Acceleration.GPU], [Acceleration.NPU] and [Acceleration.CPU] require that hardware. The daemon
+ * refuses the turn when the model or device cannot run the profile, or when the turn ends up on other hardware;
+ * it never falls back. Text models only: a TTS, STT or image request that sets it is refused. An older parcel
+ * that stops before it reads null.
+ *
+ * [chatMessagesJson] and [toolsJson] are written last, in that order. Both are OpenAI chat-completion JSON.
+ * [chatMessagesJson] is an array of role messages (system, user, assistant, tool). [toolsJson] is an array of
+ * `{type:function, function:{name, description, parameters}}`. Null leaves the turn on the flattened prompt.
+ * [CHAT_MESSAGES_IN_PROMPT] in [chatMessagesJson] means the messages array is the prompt body, used when that
+ * array does not fit in the parcel. An older parcel that stops before either value reads null.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -89,9 +95,19 @@ data class InferenceRequest(
     val audioMemories: List<SharedMemory> = emptyList(),
     val framesAreVideo: Boolean = false,
     val acceleration: @WriteWith<OptionalStringParceler> String? = null,
+    val chatMessagesJson: @WriteWith<OptionalStringParceler> String? = null,
+    val toolsJson: @WriteWith<OptionalStringParceler> String? = null,
 ) : Parcelable {
     /** A preload has no prompt. A silent turn is the caller's own record. Neither is an Inspector row. */
     fun writesInspectorRow(): Boolean = executionMode != ExecutionMode.PRELOAD && !silent
+
+    companion object {
+        /**
+         * [chatMessagesJson] is this value when the messages array rode in the prompt body
+         * instead of the parcel.
+         */
+        const val CHAT_MESSAGES_IN_PROMPT = "\u0001"
+    }
 }
 
 /** Per-request acceleration profiles for [InferenceRequest.acceleration]. */

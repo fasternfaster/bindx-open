@@ -149,6 +149,18 @@ class BindXClient(
     }
 
     /**
+     * Whether the resident GGUF chat template can call tools.
+     * 1 yes, 0 no, -1 when no template is resident, a turn holds the model, or the call fails.
+     */
+    fun templateSupportsTools(): Int {
+        return try {
+            service.templateSupportsTools()
+        } catch (e: Exception) {
+            -1
+        }
+    }
+
+    /**
      * Modalities with an engine loaded in a live Hub inference worker (warm or in a turn).
      * Binder and authorization errors propagate: an unknown residency is not "nothing loaded".
      */
