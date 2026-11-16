@@ -31,10 +31,14 @@ import org.bindx.core.ModelTier
 import android.os.DeadObjectException
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.core.InferenceStats
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenPipeHelper
@@ -199,7 +203,7 @@ class BindXClient(
             branchId = branchId,
         )
         val outgoing = try {
-            TextPipeHelper.pipeIfNeeded(request)
+            withContext(Dispatchers.IO) { TextPipeHelper.pipeIfNeeded(request) }
         } catch (e: Exception) {
             close(e)
             return@callbackFlow
@@ -262,7 +266,7 @@ class BindXClient(
         }
 
         val pfd = try {
-            service.streamInference(outgoing, callback)
+            withContext(Dispatchers.IO) { service.streamInference(outgoing, callback) }
         } catch (e: DeadObjectException) {
             close(daemonTerminated("Daemon terminated during streamInference: ${e.message}"))
             return@callbackFlow
@@ -290,9 +294,11 @@ class BindXClient(
             readerJob.cancel()
             TokenPipeHelper.closePipe(pfd)
             if (!isTerminal.get()) {
-                try {
-                    service.cancelInference(outgoing.requestId)
-                } catch (_: Exception) {}
+                launch(Dispatchers.IO + NonCancellable) {
+                    try {
+                        service.cancelInference(outgoing.requestId)
+                    } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -482,7 +488,7 @@ class BindXClient(
         }
 
         val outgoing = try {
-            TextPipeHelper.pipeIfNeeded(request)
+            withContext(Dispatchers.IO) { TextPipeHelper.pipeIfNeeded(request) }
         } catch (e: Exception) {
             FrameMemoryHelper.closeAll(request.frameMemories)
             AudioMemoryHelper.closeAll(request.audioMemories)
@@ -492,7 +498,7 @@ class BindXClient(
         val ownsPipe = outgoing !== request
 
         val pfd = try {
-            service.streamInference(outgoing, callback)
+            withContext(Dispatchers.IO) { service.streamInference(outgoing, callback) }
         } catch (e: DeadObjectException) {
             close(daemonTerminated("Daemon terminated during streamInference: ${e.message}"))
             return@callbackFlow
@@ -514,7 +520,7 @@ class BindXClient(
             sink = TokenPipeSink(
                 onText = { text -> send(InferenceEvent.Token(text)) },
                 onComplete = { stats ->
-                    trySend(
+                    send(
                         InferenceEvent.Complete(
                             finishReason = stats.finishReason,
                             promptTokens = stats.promptTokens,
@@ -525,13 +531,13 @@ class BindXClient(
                     )
                 },
                 onFramedError = { code, message ->
-                    trySend(InferenceEvent.Error(code, message))
+                    send(InferenceEvent.Error(code, message))
                 },
                 onWorkerCrashed = { detail ->
-                    trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
+                    send(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
                 },
                 onDaemonDied = { detail ->
-                    trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
+                    send(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
                 },
             ),
             requestFailure = ::requestFailure,
@@ -542,9 +548,11 @@ class BindXClient(
             readerJob.cancel()
             TokenPipeHelper.closePipe(pfd)
             if (!isTerminal.get()) {
-                try {
-                    service.cancelInference(outgoing.requestId)
-                } catch (_: Exception) {}
+                launch(Dispatchers.IO + NonCancellable) {
+                    try {
+                        service.cancelInference(outgoing.requestId)
+                    } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -612,7 +620,7 @@ class BindXClient(
         }
 
         val pfd = try {
-            service.loadModel(requestId, modelId, modality, voice.orEmpty(), callback)
+            withContext(Dispatchers.IO) { service.loadModel(requestId, modelId, modality, voice.orEmpty(), callback) }
         } catch (e: DeadObjectException) {
             close(daemonTerminated("Daemon terminated during loadModel: ${e.message}"))
             return@callbackFlow
@@ -628,7 +636,7 @@ class BindXClient(
             sink = TokenPipeSink(
                 onText = { _ -> },
                 onComplete = { stats ->
-                    trySend(
+                    send(
                         InferenceEvent.Complete(
                             finishReason = stats.finishReason,
                             promptTokens = stats.promptTokens,
@@ -639,13 +647,13 @@ class BindXClient(
                     )
                 },
                 onFramedError = { code, message ->
-                    trySend(InferenceEvent.Error(code, message))
+                    send(InferenceEvent.Error(code, message))
                 },
                 onWorkerCrashed = { detail ->
-                    trySend(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
+                    send(InferenceEvent.Error(BindXError.ERROR_WORKER_CRASHED, detail))
                 },
                 onDaemonDied = { detail ->
-                    trySend(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
+                    send(InferenceEvent.Error(BindXError.ERROR_SERVICE_TERMINATED, detail))
                 },
             ),
             requestFailure = ::requestFailure,
@@ -656,9 +664,11 @@ class BindXClient(
             readerJob.cancel()
             TokenPipeHelper.closePipe(pfd)
             if (!isTerminal.get()) {
-                try {
-                    service.cancelInference(requestId)
-                } catch (_: Exception) {}
+                launch(Dispatchers.IO + NonCancellable) {
+                    try {
+                        service.cancelInference(requestId)
+                    } catch (_: Exception) {}
+                }
             }
         }
     }
