@@ -76,6 +76,10 @@ data class DiscoveredModel(
     val isCloud: Boolean = false,
     /** External Web API provider / author name (e.g. OpenAI, Anthropic, OpenRouter, LM Studio). */
     val providerName: String = "",
+    /** Whether the model is currently accessible and ready for inference. */
+    val isAvailable: Boolean = true,
+    /** Diagnostic error description if the model or its remote endpoint is inaccessible. */
+    val classificationError: String? = null,
 )
 
 /**
@@ -840,6 +844,8 @@ class BindXClient(
                         digestSettled = obj.optBoolean("digestSettled", true),
                         isCloud = obj.optBoolean("isCloud", false),
                         providerName = obj.optString("providerName", ""),
+                        isAvailable = obj.optBoolean("isAvailable", true),
+                        classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() },
                     )
                 )
             }

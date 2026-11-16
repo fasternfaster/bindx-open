@@ -647,7 +647,9 @@ class BindXClientTest {
                     "contextWindow": 128000,
                     "format": "API",
                     "isCloud": true,
-                    "providerName": "OpenAI"
+                    "providerName": "OpenAI",
+                    "isAvailable": false,
+                    "classificationError": "Connection timeout"
                 },
                 {
                     "id": "local-llama",
@@ -675,6 +677,8 @@ class BindXClientTest {
         assertEquals("OpenAI", cloud.providerName)
         assertEquals("API", cloud.format)
         assertEquals(128000, cloud.contextWindow)
+        assertEquals(false, cloud.isAvailable)
+        assertEquals("Connection timeout", cloud.classificationError)
 
         val local = models[1]
         assertEquals("local-llama", local.id)
