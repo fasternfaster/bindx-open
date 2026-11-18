@@ -36,12 +36,19 @@ import kotlinx.parcelize.Parcelize
  * prompt read; Whisper, the transcribe call (mel, encoder and decoder) without the load; Sherpa, feed and
  * decode; LLM ASR (LFM3, Gemma audio on llama.cpp or LiteRT), the native audio-encoder time plus the
  * transcript decode ([durationMs] minus [ttftMs]), without the load and the fixed text-prompt prefill.
- * Platform TTS is the synthesize-to-file wall clock (labelled so in the UI). 0 when the runtime
- * did not measure it. An older parcel that stops before it reads 0.
+ * Platform TTS is the synthesize-to-file wall clock (labelled so in the UI). On a Web API text
+ * turn with [apiTimings], it is the server's decode time. 0 when the runtime did not measure it.
+ * An older parcel that stops before it reads 0.
  *
  * [toolCallsJson] follows [generationMs]. It is a JSON array of `{id, name, arguments}` when the model's
  * own template parsed a tool call and that call ended the generation. Empty when the reply is ordinary text.
  * An older parcel that stops before it reads empty.
+ *
+ * [apiTimings] follows [toolCallsJson]. True when a Web API server published its own read and generation
+ * timings: [prefillMs] is the server's prompt eval, [generationMs] is the server's decode, and [promptTokens]
+ * counts only the tokens evaluated this turn. The bubble labels [ttftMs] as TTFT. [loadMs] stays the
+ * weight load and is 0 on these turns.
+ * An older parcel that stops before it reads false.
  */
 @Parcelize
 data class InferenceStats(
@@ -66,6 +73,7 @@ data class InferenceStats(
     val peakRssKb: Long = 0L,
     val generationMs: Long = 0L,
     val toolCallsJson: String = "",
+    val apiTimings: Boolean = false,
 ) : Parcelable {
     private companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
@@ -90,6 +98,7 @@ data class InferenceStats(
             parcel.writeLong(peakRssKb)
             parcel.writeLong(generationMs)
             parcel.writeString(toolCallsJson)
+            parcel.writeInt(if (apiTimings) 1 else 0)
         }
 
         override fun create(parcel: Parcel): InferenceStats {
@@ -114,6 +123,7 @@ data class InferenceStats(
             val peakRssKb = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val generationMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
             val toolCallsJson = readOptionalString(parcel.dataAvail(), parcel::readString)
+            val apiTimings = readOptionalInt(parcel.dataAvail(), parcel::readInt) != 0
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -136,6 +146,7 @@ data class InferenceStats(
                 peakRssKb = peakRssKb,
                 generationMs = generationMs,
                 toolCallsJson = toolCallsJson,
+                apiTimings = apiTimings,
             )
         }
     }

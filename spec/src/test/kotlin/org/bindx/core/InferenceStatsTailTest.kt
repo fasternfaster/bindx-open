@@ -21,6 +21,7 @@ class InferenceStatsTailTest {
         assertEquals(0L, stats.peakRssKb)
         assertEquals(0L, stats.generationMs)
         assertEquals("", stats.toolCallsJson)
+        assertEquals(false, stats.apiTimings)
     }
 
     @Test
