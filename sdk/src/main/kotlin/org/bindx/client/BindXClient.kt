@@ -88,7 +88,90 @@ data class DiscoveredModel(
     val favoriteModalities: String = "",
     /** Known tool-call capability. Null when the daemon omitted the key because the fact is still unknown. */
     val canCallTools: Boolean? = null,
+    /** Currently loaded context window length in the daemon worker, or 0 when not loaded. */
+    val loadedContextWindow: Int = 0,
+    /** Whether Grow-To-Ceiling context scaling is enabled for this model. */
+    val growContext: Boolean = false,
 )
+
+/**
+ * Snapshot of a model's context capacity settings, limits, and device memory state (ENG-16.3.5).
+ * Returned by [BindXClient.getModelContextTuning] and [BindXClient.setModelContextTuning].
+ */
+data class ModelContextTuning(
+    val modelId: String,
+    val displayName: String,
+    val modality: String,
+    val isCloud: Boolean = false,
+    val supportsContextControl: Boolean = false,
+    val supportsGrow: Boolean = false,
+    val savedContextTokens: Int = 0,
+    val loadedContextTokens: Int = 0,
+    val maxAnswerTokens: Int = 0,
+    val growToCeiling: Boolean = false,
+    val sliderMin: Int = 512,
+    val sliderStep: Int = 512,
+    val sliderMax: Int = 512,
+    val typedMin: Int = 512,
+    val typedMax: Int = 512,
+    val recommendedContext: Int = 0,
+    val recommendedSource: String = "",
+    val weightBytes: Long = 0L,
+    val accelerator: String = "",
+    val hasProjector: Boolean = false,
+    val cachedBinaryBytes: Long = 0L,
+    val availRamBytes: Long = 0L,
+    val totalRamBytes: Long = 0L,
+    val lowMemory: Boolean = false,
+    val memoryMeasured: Boolean = false,
+    val lmkdRejected: Int = 0,
+    val lmkdLoaded: Int = 0,
+)
+
+/**
+ * Parses serialized [ModelContextTuning] JSON from [IBindXService.getModelContextTuningJson] or
+ * [IBindXService.setModelContextTuning]. Returns null when [json] is blank, malformed, or lacks a valid `modelId`.
+ */
+fun parseModelContextTuning(json: String): ModelContextTuning? {
+    val trimmed = json.trim()
+    if (trimmed.isEmpty()) return null
+    return try {
+        val obj = JSONObject(trimmed)
+        val modelId = obj.optString("modelId", "").trim()
+        if (modelId.isEmpty()) return null
+        ModelContextTuning(
+            modelId = modelId,
+            displayName = obj.optString("displayName", modelId),
+            modality = obj.optString("modality", ""),
+            isCloud = obj.optBoolean("isCloud", false),
+            supportsContextControl = obj.optBoolean("supportsContextControl", false),
+            supportsGrow = obj.optBoolean("supportsGrow", false),
+            savedContextTokens = obj.optInt("savedContextTokens", 0),
+            loadedContextTokens = obj.optInt("loadedContextTokens", 0),
+            maxAnswerTokens = obj.optInt("maxAnswerTokens", 0),
+            growToCeiling = obj.optBoolean("growToCeiling", false),
+            sliderMin = obj.optInt("sliderMin", 512),
+            sliderStep = obj.optInt("sliderStep", 512),
+            sliderMax = obj.optInt("sliderMax", 512),
+            typedMin = obj.optInt("typedMin", 512),
+            typedMax = obj.optInt("typedMax", 512),
+            recommendedContext = obj.optInt("recommendedContext", 0),
+            recommendedSource = obj.optString("recommendedSource", ""),
+            weightBytes = obj.optLong("weightBytes", 0L),
+            accelerator = obj.optString("accelerator", ""),
+            hasProjector = obj.optBoolean("hasProjector", false),
+            cachedBinaryBytes = obj.optLong("cachedBinaryBytes", 0L),
+            availRamBytes = obj.optLong("availRamBytes", 0L),
+            totalRamBytes = obj.optLong("totalRamBytes", 0L),
+            lowMemory = obj.optBoolean("lowMemory", false),
+            memoryMeasured = obj.optBoolean("memoryMeasured", false),
+            lmkdRejected = obj.optInt("lmkdRejected", 0),
+            lmkdLoaded = obj.optInt("lmkdLoaded", 0),
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * High-level Kotlin Flow client for the BindX Model Binder on-device daemon.
@@ -878,11 +961,40 @@ class BindXClient(
                         } else {
                             null
                         },
+                        loadedContextWindow = obj.optInt("loadedContextWindow", 0),
+                        growContext = obj.optBoolean("growContext", false),
                     )
                 )
             }
         } catch (_: Exception) {}
         return result
+    }
+
+    /**
+     * Fetches the daemon's current context tuning and RAM snapshot for [modelId] (ENG-16.3.5).
+     */
+    suspend fun getModelContextTuning(modelId: String): ModelContextTuning? = withContext(Dispatchers.IO) {
+        try {
+            parseModelContextTuning(service.getModelContextTuningJson(modelId))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Saves updated context ceiling and Grow-To-Ceiling preference for [modelId] on the daemon and returns
+     * the refreshed [ModelContextTuning] snapshot (ENG-16.3.5).
+     */
+    suspend fun setModelContextTuning(
+        modelId: String,
+        contextTokens: Int,
+        growToCeiling: Boolean,
+    ): ModelContextTuning? = withContext(Dispatchers.IO) {
+        try {
+            parseModelContextTuning(service.setModelContextTuning(modelId, contextTokens, growToCeiling))
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

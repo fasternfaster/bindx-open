@@ -685,5 +685,117 @@ class BindXClientTest {
         org.junit.Assert.assertFalse(local.isCloud)
         assertEquals("", local.providerName)
         assertEquals("GGUF", local.format)
+        assertEquals(0, local.loadedContextWindow)
+        org.junit.Assert.assertFalse(local.growContext)
+    }
+
+    @Test
+    fun getAvailableModelsParsesLoadedContextAndGrowFlagsWhenPresent() {
+        every { mockService.getAvailableModelsJson(Modality.TEXT_LLM) } returns """
+            [
+                {
+                    "id": "gemma-4",
+                    "displayName": "Gemma 4",
+                    "modality": "TEXT_LLM",
+                    "tier": "SMALL",
+                    "sizeBytes": 2000000,
+                    "isResident": true,
+                    "contextWindow": 8192,
+                    "loadedContextWindow": 2048,
+                    "growContext": true
+                }
+            ]
+        """.trimIndent()
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+        val models = client.getAvailableModels(Modality.TEXT_LLM)
+
+        assertEquals(1, models.size)
+        assertEquals(8192, models[0].contextWindow)
+        assertEquals(2048, models[0].loadedContextWindow)
+        assertTrue(models[0].growContext)
+    }
+
+    @Test
+    fun parseAndRoundTripModelContextTuningViaClient() = runTest {
+        org.junit.Assert.assertNull(parseModelContextTuning(""))
+        org.junit.Assert.assertNull(parseModelContextTuning("{bad"))
+        org.junit.Assert.assertNull(parseModelContextTuning("""{"displayName":"NoId"}"""))
+
+        val json = """
+            {
+                "modelId": "qwen-2.5",
+                "displayName": "Qwen 2.5",
+                "modality": "TEXT_LLM",
+                "isCloud": false,
+                "supportsContextControl": true,
+                "supportsGrow": true,
+                "savedContextTokens": 8192,
+                "loadedContextTokens": 2048,
+                "maxAnswerTokens": 1024,
+                "growToCeiling": true,
+                "sliderMin": 512,
+                "sliderStep": 512,
+                "sliderMax": 32768,
+                "typedMin": 512,
+                "typedMax": 32768,
+                "recommendedContext": 4096,
+                "recommendedSource": "Measured",
+                "weightBytes": 1500000000,
+                "accelerator": "GPU",
+                "hasProjector": false,
+                "cachedBinaryBytes": 64000000,
+                "availRamBytes": 3000000000,
+                "totalRamBytes": 8000000000,
+                "lowMemory": false,
+                "memoryMeasured": true,
+                "lmkdRejected": 16384,
+                "lmkdLoaded": 8192
+            }
+        """.trimIndent()
+
+        val parsed = parseModelContextTuning(json)!!
+        assertEquals("qwen-2.5", parsed.modelId)
+        assertEquals("Qwen 2.5", parsed.displayName)
+        assertEquals(8192, parsed.savedContextTokens)
+        assertEquals(2048, parsed.loadedContextTokens)
+        assertEquals(1024, parsed.maxAnswerTokens)
+        assertTrue(parsed.growToCeiling)
+        assertEquals(32768, parsed.sliderMax)
+        assertEquals(4096, parsed.recommendedContext)
+        assertEquals("Measured", parsed.recommendedSource)
+        assertEquals(1500000000L, parsed.weightBytes)
+        assertEquals("GPU", parsed.accelerator)
+        assertEquals(64000000L, parsed.cachedBinaryBytes)
+        assertEquals(3000000000L, parsed.availRamBytes)
+        assertEquals(8000000000L, parsed.totalRamBytes)
+        assertTrue(parsed.memoryMeasured)
+        assertEquals(16384, parsed.lmkdRejected)
+        assertEquals(8192, parsed.lmkdLoaded)
+
+        every { mockService.getModelContextTuningJson("qwen-2.5") } returns json
+        every { mockService.setModelContextTuning("qwen-2.5", 4096, false) } returns """
+            {
+                "modelId": "qwen-2.5",
+                "displayName": "Qwen 2.5",
+                "modality": "TEXT_LLM",
+                "supportsContextControl": true,
+                "supportsGrow": true,
+                "savedContextTokens": 4096,
+                "loadedContextTokens": 2048,
+                "growToCeiling": false
+            }
+        """.trimIndent()
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        assertEquals(parsed, client.getModelContextTuning("qwen-2.5"))
+        val updated = client.setModelContextTuning("qwen-2.5", 4096, false)!!
+        assertEquals(4096, updated.savedContextTokens)
+        org.junit.Assert.assertFalse(updated.growToCeiling)
     }
 }

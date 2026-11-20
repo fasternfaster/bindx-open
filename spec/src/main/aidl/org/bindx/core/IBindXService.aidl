@@ -96,4 +96,15 @@ interface IBindXService {
      * Synchronizes Hub unregistration back to Model Manager.
      */
     boolean unregisterCloudModel(String endpointId, String modelId);
+
+    /**
+     * Returns serialized [org.bindx.client.ModelContextTuning] JSON for [modelId] (ENG-16.3.5).
+     */
+    String getModelContextTuningJson(String modelId);
+
+    /**
+     * Persists updated context tuning ([contextTokens] ceiling and [growToCeiling]) for [modelId]
+     * and returns the updated [org.bindx.client.ModelContextTuning] JSON (ENG-16.3.5).
+     */
+    String setModelContextTuning(String modelId, int contextTokens, boolean growToCeiling);
 }

@@ -49,6 +49,11 @@ import kotlinx.parcelize.Parcelize
  * counts only the tokens evaluated this turn. The bubble labels [ttftMs] as TTFT. [loadMs] stays the
  * weight load and is 0 on these turns.
  * An older parcel that stops before it reads false.
+ *
+ * [loadedContextTokens] and [contextGrew] follow [apiTimings] (ENG-16.3.5). [loadedContextTokens] is the
+ * active context window length backing the session during this turn (0 when unknown or not reported).
+ * [contextGrew] is true when Grow-To-Ceiling stepped the context window up and reloaded the model before
+ * running this turn. An older parcel that stops before either field reads 0 / false.
  */
 @Parcelize
 data class InferenceStats(
@@ -74,56 +79,81 @@ data class InferenceStats(
     val generationMs: Long = 0L,
     val toolCallsJson: String = "",
     val apiTimings: Boolean = false,
+    val loadedContextTokens: Int = 0,
+    val contextGrew: Boolean = false,
 ) : Parcelable {
-    private companion object : Parceler<InferenceStats> {
+    internal fun writeToSink(sink: StatsParcelSink) {
+        sink.writeString(finishReason)
+        sink.writeInt(promptTokens)
+        sink.writeInt(completionTokens)
+        sink.writeLong(durationMs)
+        sink.writeLong(loadMs)
+        sink.writeLong(ttftMs)
+        sink.writeInt(if (isColdLoad) 1 else 0)
+        sink.writeInt(contextTokens)
+        sink.writeLong(prefillMs)
+        sink.writeInt(imageCount)
+        sink.writeInt(imageTokens)
+        sink.writeLong(imagePreprocessMs)
+        sink.writeLong(imageEncodeMs)
+        sink.writeString(backend)
+        sink.writeInt(audioCount)
+        sink.writeLong(audioMs)
+        sink.writeInt(audioTokens)
+        sink.writeLong(audioEncodeMs)
+        sink.writeLong(peakRssKb)
+        sink.writeLong(generationMs)
+        sink.writeString(toolCallsJson)
+        sink.writeInt(if (apiTimings) 1 else 0)
+        sink.writeInt(loadedContextTokens)
+        sink.writeInt(if (contextGrew) 1 else 0)
+    }
+
+    internal companion object : Parceler<InferenceStats> {
         override fun InferenceStats.write(parcel: Parcel, flags: Int) {
-            parcel.writeString(finishReason)
-            parcel.writeInt(promptTokens)
-            parcel.writeInt(completionTokens)
-            parcel.writeLong(durationMs)
-            parcel.writeLong(loadMs)
-            parcel.writeLong(ttftMs)
-            parcel.writeInt(if (isColdLoad) 1 else 0)
-            parcel.writeInt(contextTokens)
-            parcel.writeLong(prefillMs)
-            parcel.writeInt(imageCount)
-            parcel.writeInt(imageTokens)
-            parcel.writeLong(imagePreprocessMs)
-            parcel.writeLong(imageEncodeMs)
-            parcel.writeString(backend)
-            parcel.writeInt(audioCount)
-            parcel.writeLong(audioMs)
-            parcel.writeInt(audioTokens)
-            parcel.writeLong(audioEncodeMs)
-            parcel.writeLong(peakRssKb)
-            parcel.writeLong(generationMs)
-            parcel.writeString(toolCallsJson)
-            parcel.writeInt(if (apiTimings) 1 else 0)
+            writeToSink(
+                object : StatsParcelSink {
+                    override fun writeInt(value: Int) = parcel.writeInt(value)
+                    override fun writeLong(value: Long) = parcel.writeLong(value)
+                    override fun writeString(value: String?) = parcel.writeString(value)
+                },
+            )
         }
 
-        override fun create(parcel: Parcel): InferenceStats {
-            val finishReason = parcel.readString() ?: "STOP"
-            val promptTokens = parcel.readInt()
-            val completionTokens = parcel.readInt()
-            val durationMs = parcel.readLong()
-            val loadMs = parcel.readLong()
-            val ttftMs = parcel.readLong()
-            val isColdLoad = parcel.readInt() != 0
-            val contextTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
-            val prefillMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val imageCount = readOptionalInt(parcel.dataAvail(), parcel::readInt)
-            val imageTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
-            val imagePreprocessMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val imageEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val backend = readOptionalString(parcel.dataAvail(), parcel::readString)
-            val audioCount = readOptionalInt(parcel.dataAvail(), parcel::readInt)
-            val audioMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val audioTokens = readOptionalInt(parcel.dataAvail(), parcel::readInt)
-            val audioEncodeMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val peakRssKb = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val generationMs = readOptionalLong(parcel.dataAvail(), parcel::readLong)
-            val toolCallsJson = readOptionalString(parcel.dataAvail(), parcel::readString)
-            val apiTimings = readOptionalInt(parcel.dataAvail(), parcel::readInt) != 0
+        override fun create(parcel: Parcel): InferenceStats = readFromSource(
+            object : StatsParcelSource {
+                override fun dataAvail(): Int = parcel.dataAvail()
+                override fun readInt(): Int = parcel.readInt()
+                override fun readLong(): Long = parcel.readLong()
+                override fun readString(): String? = parcel.readString()
+            },
+        )
+
+        internal fun readFromSource(source: StatsParcelSource): InferenceStats {
+            val finishReason = source.readString() ?: "STOP"
+            val promptTokens = source.readInt()
+            val completionTokens = source.readInt()
+            val durationMs = source.readLong()
+            val loadMs = source.readLong()
+            val ttftMs = source.readLong()
+            val isColdLoad = source.readInt() != 0
+            val contextTokens = readOptionalInt(source.dataAvail(), source::readInt)
+            val prefillMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val imageCount = readOptionalInt(source.dataAvail(), source::readInt)
+            val imageTokens = readOptionalInt(source.dataAvail(), source::readInt)
+            val imagePreprocessMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val imageEncodeMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val backend = readOptionalString(source.dataAvail(), source::readString)
+            val audioCount = readOptionalInt(source.dataAvail(), source::readInt)
+            val audioMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val audioTokens = readOptionalInt(source.dataAvail(), source::readInt)
+            val audioEncodeMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val peakRssKb = readOptionalLong(source.dataAvail(), source::readLong)
+            val generationMs = readOptionalLong(source.dataAvail(), source::readLong)
+            val toolCallsJson = readOptionalString(source.dataAvail(), source::readString)
+            val apiTimings = readOptionalInt(source.dataAvail(), source::readInt) != 0
+            val loadedContextTokens = readOptionalInt(source.dataAvail(), source::readInt)
+            val contextGrew = readOptionalInt(source.dataAvail(), source::readInt) != 0
             return InferenceStats(
                 finishReason = finishReason,
                 promptTokens = promptTokens,
@@ -147,9 +177,24 @@ data class InferenceStats(
                 generationMs = generationMs,
                 toolCallsJson = toolCallsJson,
                 apiTimings = apiTimings,
+                loadedContextTokens = loadedContextTokens,
+                contextGrew = contextGrew,
             )
         }
     }
+}
+
+internal interface StatsParcelSink {
+    fun writeInt(value: Int)
+    fun writeLong(value: Long)
+    fun writeString(value: String?)
+}
+
+internal interface StatsParcelSource {
+    fun dataAvail(): Int
+    fun readInt(): Int
+    fun readLong(): Long
+    fun readString(): String?
 }
 
 /** Int as 4 bytes. A parcel that ends before the value reads 0. */
