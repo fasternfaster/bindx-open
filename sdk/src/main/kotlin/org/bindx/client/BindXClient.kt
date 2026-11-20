@@ -84,6 +84,8 @@ data class DiscoveredModel(
     val isAvailable: Boolean = true,
     /** Diagnostic error description if the model or its remote endpoint is inaccessible. */
     val classificationError: String? = null,
+    /** Modalities this row is the stored favorite for, comma-separated. Empty when it is not a favorite. */
+    val favoriteModalities: String = "",
 )
 
 /**
@@ -868,6 +870,7 @@ class BindXClient(
                         providerName = obj.optString("providerName", ""),
                         isAvailable = obj.optBoolean("isAvailable", true),
                         classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() },
+                        favoriteModalities = obj.optString("favoriteModalities", ""),
                     )
                 )
             }
