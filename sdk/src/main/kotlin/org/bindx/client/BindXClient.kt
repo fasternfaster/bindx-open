@@ -86,6 +86,8 @@ data class DiscoveredModel(
     val classificationError: String? = null,
     /** Modalities this row is the stored favorite for, comma-separated. Empty when it is not a favorite. */
     val favoriteModalities: String = "",
+    /** Known tool-call capability. Null when the daemon omitted the key because the fact is still unknown. */
+    val canCallTools: Boolean? = null,
 )
 
 /**
@@ -871,6 +873,11 @@ class BindXClient(
                         isAvailable = obj.optBoolean("isAvailable", true),
                         classificationError = obj.optString("classificationError", "").takeIf { it.isNotBlank() },
                         favoriteModalities = obj.optString("favoriteModalities", ""),
+                        canCallTools = if (obj.has("canCallTools") && !obj.isNull("canCallTools")) {
+                            obj.getBoolean("canCallTools")
+                        } else {
+                            null
+                        },
                     )
                 )
             }
