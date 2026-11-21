@@ -43,7 +43,12 @@ data class InferenceAck(
     /** Context window the turn would have used (Hub tuning or model default); set with [InferenceAckReason.RESOURCE_CONSTRAINT]. */
     val askedContextTokens: Int? = null,
     /** Context window the engine actually allocates for this turn. */
-    val providedContextTokens: Int? = null
+    val providedContextTokens: Int? = null,
+    /**
+     * Mode applied when Hub modified or injected the system prompt (`"PREPEND"` or `"REPLACE"`; AST-06.1).
+     * Null when the system prompt was unchanged.
+     */
+    val systemPromptOverrideMode: String? = null,
 ) : Parcelable {
     fun reasonList(): List<String> =
         reasons.split(',').map { it.trim() }.filter { it.isNotEmpty() }

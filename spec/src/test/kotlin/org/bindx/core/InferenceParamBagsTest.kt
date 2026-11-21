@@ -106,5 +106,7 @@ class InferenceParamBagsTest {
             listOf(InferenceAckReason.CLAMPED, InferenceAckReason.IMPORTANT_OVERRIDE),
             ack.reasonList()
         )
+        assertEquals(null, ack.systemPromptOverrideMode)
+        assertEquals("PREPEND", ack.copy(systemPromptOverrideMode = "PREPEND").systemPromptOverrideMode)
     }
 }
