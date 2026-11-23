@@ -66,6 +66,13 @@ data class DiscoveredModel(
     val format: String = "",
     val modalitiesCsv: String = "",
     val maxImageEdge: Int = 1024,
+    val visionPatchPx: Int = 0,
+    val visionMinTokens: Int = 0,
+    val visionMaxTokens: Int = 0,
+    val visionTokenBudget: Int = 0,
+    val visionTokenBudgetImportant: Boolean = false,
+    val visionMaxEdgeImportant: Boolean = false,
+    val visionVideoTokenBudget: Int = 0,
     /** Available voice prompts for TTS models (e.g. Phonon, Piper). */
     val voices: List<String> = emptyList(),
     /** Comma-separated speech rules from the model folder, for example `numbers`. */
@@ -942,6 +949,13 @@ class BindXClient(
                         format = obj.optString("format", ""),
                         modalitiesCsv = obj.optString("modalitiesCsv", ""),
                         maxImageEdge = obj.optInt("maxImageEdge", 1024),
+                        visionPatchPx = obj.optInt("visionPatchPx", 0),
+                        visionMinTokens = obj.optInt("visionMinTokens", 0),
+                        visionMaxTokens = obj.optInt("visionMaxTokens", 0),
+                        visionTokenBudget = obj.optInt("visionTokenBudget", 0),
+                        visionTokenBudgetImportant = obj.optBoolean("visionTokenBudgetImportant", false),
+                        visionMaxEdgeImportant = obj.optBoolean("visionMaxEdgeImportant", false),
+                        visionVideoTokenBudget = obj.optInt("visionVideoTokenBudget", 0),
                         voices = obj.optJSONArray("voices")?.let { arr ->
                             (0 until arr.length()).map { arr.getString(it) }
                         } ?: emptyList(),

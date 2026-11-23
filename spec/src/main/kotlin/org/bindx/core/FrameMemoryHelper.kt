@@ -37,6 +37,8 @@ object FrameMemoryHelper {
     const val HEADER_BYTES = 20
     const val MAX_WIDTH = 3840
     const val MAX_HEIGHT = 2160
+    const val MAX_EDGE = 16384
+    const val MAX_PIXELS: Long = 16_777_216L
 
     /** Most images one request may carry. */
     const val MAX_FRAMES = 10
@@ -238,8 +240,11 @@ object FrameMemoryHelper {
         if (width <= 0 || height <= 0) {
             throw IllegalArgumentException("Frame size must be positive")
         }
-        if (width > MAX_WIDTH || height > MAX_HEIGHT) {
-            throw IllegalArgumentException("Frame exceeds 4K (${width}x$height)")
+        if (width > MAX_EDGE || height > MAX_EDGE) {
+            throw IllegalArgumentException("Frame edge exceeds $MAX_EDGE (${width}x$height)")
+        }
+        if (width.toLong() * height.toLong() > MAX_PIXELS) {
+            throw IllegalArgumentException("Frame exceeds $MAX_PIXELS pixels (${width}x$height)")
         }
     }
 

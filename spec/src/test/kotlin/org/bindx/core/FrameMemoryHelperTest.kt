@@ -191,10 +191,34 @@ class FrameMemoryHelperTest {
             FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), 4, 4, FrameMemoryHelper.FORMAT_RGBA_8888)))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), FrameMemoryHelper.MAX_WIDTH + 1, 4, FrameMemoryHelper.FORMAT_JPEG)))
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), FrameMemoryHelper.MAX_EDGE + 1, 4, FrameMemoryHelper.FORMAT_JPEG)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), 4097, 4096, FrameMemoryHelper.FORMAT_JPEG)))
         }
         assertThrows(IllegalArgumentException::class.java) {
             FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(ByteArray(3), 4, 4, 99)))
+        }
+    }
+
+    @Test
+    fun highResAndPortraitJpegFramesWithinPixelBudgetSucceed() {
+        val req = InferenceRequest(requestId = "r", prompt = "p", modality = Modality.VISION)
+        val cases = listOf(
+            2160 to 3840, // portrait 4K
+            4096 to 4096, // 16.78 MP square
+            5440 to 3072, // 16:9 high-res (16,711,680 px)
+            8192 to 1024, // ultra-wide strip
+        )
+        for ((w, h) in cases) {
+            val attached = FrameMemoryHelper.attachFrames(
+                req,
+                listOf(FrameMemoryHelper.FrameInput(ByteArray(16) { 1 }, w, h, FrameMemoryHelper.FORMAT_JPEG)),
+            )
+            FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
+                assertEquals(w, frame.width)
+                assertEquals(h, frame.height)
+            }
         }
     }
 
