@@ -95,6 +95,12 @@ data class DiscoveredModel(
     val favoriteModalities: String = "",
     /** Known tool-call capability. Null when the daemon omitted the key because the fact is still unknown. */
     val canCallTools: Boolean? = null,
+    /** Known thinking/reasoning capability for local templates. Null when unknown or cloud-governed. */
+    val canThink: Boolean? = null,
+    /** Whether Hub tuning currently has thinking enabled (tier != OFF) for this model. */
+    val hubThinkingEnabled: Boolean = true,
+    /** Whether Hub tuning has thinking set to Off and locked with Important!. */
+    val hubThinkingLockedOff: Boolean = false,
     /** Currently loaded context window length in the daemon worker, or 0 when not loaded. */
     val loadedContextWindow: Int = 0,
     /** Whether Grow-To-Ceiling context scaling is enabled for this model. */
@@ -975,6 +981,13 @@ class BindXClient(
                         } else {
                             null
                         },
+                        canThink = if (obj.has("canThink") && !obj.isNull("canThink")) {
+                            obj.getBoolean("canThink")
+                        } else {
+                            null
+                        },
+                        hubThinkingEnabled = obj.optBoolean("hubThinkingEnabled", true),
+                        hubThinkingLockedOff = obj.optBoolean("hubThinkingLockedOff", false),
                         loadedContextWindow = obj.optInt("loadedContextWindow", 0),
                         growContext = obj.optBoolean("growContext", false),
                     )
@@ -1159,6 +1172,7 @@ class BindXClient(
         const val EXTRA_TUNE_MODEL_ID = "EXTRA_TUNE_MODEL_ID"
         const val EXTRA_TUNE_FOCUS = "EXTRA_TUNE_FOCUS"
         const val TUNE_FOCUS_MAX_TOKENS = "max_tokens"
+        const val TUNE_FOCUS_THINKING = "thinking"
 
         /** Opens BindX Model Manager on this model's details card. */
         const val EXTRA_OPEN_MODEL_ID = "org.bindx.manager.OPEN_MODEL_ID"
