@@ -16,6 +16,8 @@ object BindXError {
     const val ERROR_WORKER_CRASHED = 510
     /** Lane 2 reader kept the pipe open but did not drain it within 5 seconds. */
     const val ERROR_TIMEOUT = 408
+    /** Session media KV cache is not resident; caller should resend attached images. */
+    const val ERROR_MEDIA_CACHE_MISS = 412
     
     fun getMessage(code: Int): String = when (code) {
         ERROR_BAD_REQUEST -> "The request is invalid (image count, size, or format)."
@@ -30,6 +32,7 @@ object BindXError {
         ERROR_SERVICE_TERMINATED -> "Inference daemon terminated or disconnected."
         ERROR_WORKER_CRASHED -> "Inference worker process died. The daemon connection is still up."
         ERROR_TIMEOUT -> "Lane 2 client did not read within the write timeout."
+        ERROR_MEDIA_CACHE_MISS -> "Session media KV cache is not resident; resend attached images."
         else -> "An unexpected BindX error occurred (code: $code)."
     }
 }

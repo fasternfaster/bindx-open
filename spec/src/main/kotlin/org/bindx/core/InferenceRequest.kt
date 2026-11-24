@@ -69,6 +69,11 @@ import kotlinx.parcelize.WriteWith
  * `{type:function, function:{name, description, parameters}}`. Null leaves the turn on the flattened prompt.
  * [CHAT_MESSAGES_IN_PROMPT] in [chatMessagesJson] means the messages array is the prompt body, used when that
  * array does not fit in the parcel. An older parcel that stops before either value reads null.
+ *
+ * [expectWarmMedia] is written last. When true, the client omitted earlier session images assuming they are
+ * already resident in the session KV cache; if the session KV is missing or cold, the worker must fail fast
+ * with [BindXError.ERROR_MEDIA_CACHE_MISS] (412) without generating tokens so the client can retry with full frames.
+ * An older parcel that stops before it reads false.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -97,6 +102,7 @@ data class InferenceRequest(
     val acceleration: @WriteWith<OptionalStringParceler> String? = null,
     val chatMessagesJson: @WriteWith<OptionalStringParceler> String? = null,
     val toolsJson: @WriteWith<OptionalStringParceler> String? = null,
+    val expectWarmMedia: Boolean = false,
 ) : Parcelable {
     /** A preload has no prompt. A silent turn is the caller's own record. Neither is an Inspector row. */
     fun writesInspectorRow(): Boolean = executionMode != ExecutionMode.PRELOAD && !silent
