@@ -798,4 +798,76 @@ class BindXClientTest {
         assertEquals(4096, updated.savedContextTokens)
         org.junit.Assert.assertFalse(updated.growToCeiling)
     }
+
+    @Test
+    fun testResolveModelDelegatesToService() {
+        val constraint = org.bindx.core.ModelConstraint(
+            modality = Modality.TEXT_LLM,
+            minTier = org.bindx.core.ModelTier.MEDIUM,
+            testedModelIds = listOf("gemma-4-E2B-it"),
+        )
+        val expected = org.bindx.core.ModelAssigned(
+            match = org.bindx.core.ModelMatch.EXACT,
+            modelId = "gemma-4-E2B-it",
+            displayName = "Gemma 4 E2B",
+            family = "gemma4",
+            tier = org.bindx.core.ModelTier.MEDIUM,
+            contextWindow = 8192,
+        )
+        every { mockService.resolveModel(constraint) } returns expected
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        assertEquals(expected, client.resolveModel(constraint))
+        verify(exactly = 1) { mockService.resolveModel(constraint) }
+    }
+
+    @Test
+    fun testStreamEventsEmitsModelAssignedEvent() = runTest {
+        val callbackSlot = slot<IInferenceCallback>()
+        val assigned = org.bindx.core.ModelAssigned(
+            match = org.bindx.core.ModelMatch.FALLBACK,
+            modelId = "qwen2.5-0.5b",
+            displayName = "Qwen 2.5 0.5B",
+            family = "qwen2",
+            tier = org.bindx.core.ModelTier.NANO,
+            contextWindow = 4096,
+        )
+
+        every {
+            mockService.streamInference(any(), capture(callbackSlot))
+        } answers {
+            val pipe = org.bindx.core.TokenPipeHelper.createPipe()
+            val writer = org.bindx.core.TokenPipeWriter(org.bindx.core.TokenPipeHelper.openOutputStream(pipe[1]))
+            Thread {
+                callbackSlot.captured.onModelAssigned(assigned)
+                writer.writeChunk("Hi")
+                writer.writeComplete("STOP".length, 1, 50L, "STOP")
+                writer.close()
+            }.start()
+            pipe[0]
+        }
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val request = InferenceRequest(
+            requestId = "req-assign-1",
+            prompt = "Hello",
+            modelConstraint = org.bindx.core.ModelConstraint(minTier = org.bindx.core.ModelTier.MEDIUM),
+        )
+
+        client.streamEvents(request).test {
+            val first = awaitItem()
+            assertTrue(first is InferenceEvent.ModelAssigned)
+            assertEquals(assigned, (first as InferenceEvent.ModelAssigned).assigned)
+            assertEquals(InferenceEvent.Token("Hi"), awaitItem())
+            val complete = awaitItem()
+            assertTrue(complete is InferenceEvent.Complete)
+            awaitComplete()
+        }
+    }
 }

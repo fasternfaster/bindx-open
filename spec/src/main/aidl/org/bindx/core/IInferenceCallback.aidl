@@ -6,6 +6,7 @@ import org.bindx.core.DiffusionProgress;
 import org.bindx.core.GeneratedImage;
 import org.bindx.core.InferenceAck;
 import org.bindx.core.InferenceStats;
+import org.bindx.core.ModelAssigned;
 
 oneway interface IInferenceCallback {
     void onRoutingDecided(String route);
@@ -54,4 +55,9 @@ oneway interface IInferenceCallback {
      * 16-bit mono PCM.
      */
     void onAudioChunk(in byte[] pcm, int sampleRate);
+
+    /**
+     * AST-05.1: structured assignment descriptor for the model selected for this turn.
+     */
+    void onModelAssigned(in ModelAssigned assigned);
 }

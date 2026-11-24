@@ -153,4 +153,9 @@ sealed class InferenceEvent {
 
         override fun hashCode(): Int = 31 * pcm.contentHashCode() + sampleRate
     }
+
+    /**
+     * Structured assignment descriptor for the model selected for this turn (AST-05.1).
+     */
+    data class ModelAssigned(val assigned: org.bindx.core.ModelAssigned) : InferenceEvent()
 }

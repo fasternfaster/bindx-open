@@ -5,6 +5,8 @@ import org.bindx.core.InferenceRequest;
 import org.bindx.core.IInferenceCallback;
 import android.os.SharedMemory;
 import org.bindx.core.IAudioStreamCallback;
+import org.bindx.core.ModelAssigned;
+import org.bindx.core.ModelConstraint;
 
 interface IBindXService {
     int getServiceVersion();
@@ -107,4 +109,10 @@ interface IBindXService {
      * and returns the updated [org.bindx.client.ModelContextTuning] JSON (ENG-16.3.5).
      */
     String setModelContextTuning(String modelId, int contextTokens, boolean growToCeiling);
+
+    /**
+     * Resolves the best available user-permitted model matching [constraint] (AST-05.1).
+     * Returns null when no model is available or when `allowFallback == false` and no model matches.
+     */
+    ModelAssigned resolveModel(in ModelConstraint constraint);
 }

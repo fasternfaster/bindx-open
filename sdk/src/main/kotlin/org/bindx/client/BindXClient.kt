@@ -228,6 +228,18 @@ class BindXClient(
         }
     }
 
+    /**
+     * Resolves the best available user-permitted model matching [constraint] (AST-05.1).
+     * Returns null when disconnected, on IPC failure, or when `allowFallback == false` and no model matches.
+     */
+    fun resolveModel(constraint: org.bindx.core.ModelConstraint): org.bindx.core.ModelAssigned? {
+        return try {
+            service.resolveModel(constraint)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun getAvailableModelsJson(modality: String = Modality.TEXT_LLM): String {
         return try {
             service.getAvailableModelsJson(modality)
@@ -374,6 +386,10 @@ class BindXClient(
 
             override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {
                 // Token-only Flow; audio is available via streamEvents().
+            }
+
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned) {
+                // Token-only Flow; structured assignment is available via streamEvents().
             }
         }
 
@@ -597,6 +613,10 @@ class BindXClient(
             override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {
                 trySend(InferenceEvent.AudioChunk(pcm, sampleRate))
             }
+
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned) {
+                trySend(InferenceEvent.ModelAssigned(assigned))
+            }
         }
 
         val outgoing = try {
@@ -729,6 +749,8 @@ class BindXClient(
             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
 
             override fun onAudioChunk(pcm: ByteArray, sampleRate: Int) {}
+
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned) {}
         }
 
         val pfd = try {

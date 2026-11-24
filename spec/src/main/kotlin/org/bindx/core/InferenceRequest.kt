@@ -74,6 +74,10 @@ import kotlinx.parcelize.WriteWith
  * already resident in the session KV cache; if the session KV is missing or cold, the worker must fail fast
  * with [BindXError.ERROR_MEDIA_CACHE_MISS] (412) without generating tokens so the client can retry with full frames.
  * An older parcel that stops before it reads false.
+ *
+ * [modelConstraint] is written last (AST-05.1). Optional structured constraint descriptor for model selection;
+ * null leaves selection on [preferredModelId] / [minTier] / user favorites. An older parcel that stops before it
+ * reads null.
  */
 @Parcelize
 @TypeParceler<Boolean, OptionalBooleanParceler>()
@@ -103,6 +107,7 @@ data class InferenceRequest(
     val chatMessagesJson: @WriteWith<OptionalStringParceler> String? = null,
     val toolsJson: @WriteWith<OptionalStringParceler> String? = null,
     val expectWarmMedia: Boolean = false,
+    val modelConstraint: @WriteWith<OptionalModelConstraintParceler> ModelConstraint? = null,
 ) : Parcelable {
     /** A preload has no prompt. A silent turn is the caller's own record. Neither is an Inspector row. */
     fun writesInspectorRow(): Boolean = executionMode != ExecutionMode.PRELOAD && !silent
@@ -157,4 +162,31 @@ internal object OptionalBooleanParceler : Parceler<Boolean> {
 internal fun readOptionalBoolean(dataAvail: Int, readInt: () -> Int): Boolean {
     if (dataAvail < 4) return false
     return readInt() != 0
+}
+
+/** Nullable [ModelConstraint] with a 4-byte presence prefix. A parcel that ends before it reads null. */
+internal object OptionalModelConstraintParceler : Parceler<ModelConstraint?> {
+    @Suppress("DEPRECATION")
+    override fun create(parcel: Parcel): ModelConstraint? =
+        readOptionalModelConstraint(parcel.dataAvail(), parcel::readInt) {
+            parcel.readParcelable(ModelConstraint::class.java.classLoader)!!
+        }
+
+    override fun ModelConstraint?.write(parcel: Parcel, flags: Int) {
+        if (this == null) {
+            parcel.writeInt(0)
+        } else {
+            parcel.writeInt(1)
+            parcel.writeParcelable(this, flags)
+        }
+    }
+}
+
+internal inline fun readOptionalModelConstraint(
+    dataAvail: Int,
+    readInt: () -> Int,
+    readConstraint: () -> ModelConstraint,
+): ModelConstraint? {
+    if (dataAvail < 4) return null
+    return if (readInt() != 0) readConstraint() else null
 }
