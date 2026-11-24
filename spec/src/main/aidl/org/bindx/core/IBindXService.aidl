@@ -4,9 +4,11 @@ import android.os.ParcelFileDescriptor;
 import org.bindx.core.InferenceRequest;
 import org.bindx.core.IInferenceCallback;
 import android.os.SharedMemory;
+import org.bindx.core.AiRecipe;
 import org.bindx.core.IAudioStreamCallback;
 import org.bindx.core.ModelAssigned;
 import org.bindx.core.ModelConstraint;
+import org.bindx.core.RecipeResolution;
 
 interface IBindXService {
     int getServiceVersion();
@@ -115,4 +117,10 @@ interface IBindXService {
      * Returns null when no model is available or when `allowFallback == false` and no model matches.
      */
     ModelAssigned resolveModel(in ModelConstraint constraint);
+
+    /**
+     * Registers a batched [AiRecipe] with BindX Service (AST-04.1, AST-04.2).
+     * Unmet and first-start recommended groups are persisted in the BindX Recipe Wishlist.
+     */
+    RecipeResolution registerRecipe(in AiRecipe recipe);
 }

@@ -825,6 +825,92 @@ class BindXClientTest {
     }
 
     @Test
+    fun `ensureReady returns Ready when all recipe groups are satisfied`() {
+        val recipe = org.bindx.core.AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(
+                org.bindx.core.AiRecipeGroup(
+                    groupId = "chat",
+                    requiredModality = Modality.TEXT_LLM,
+                    testedModelIds = listOf("gemma-4-E2B-it"),
+                    purpose = "Chat",
+                ),
+            ),
+        )
+        val resolution = org.bindx.core.RecipeResolution(
+            groups = listOf(
+                org.bindx.core.RecipeGroupResolution(
+                    groupId = "chat",
+                    requiredModality = Modality.TEXT_LLM,
+                    satisfied = true,
+                    assigned = org.bindx.core.ModelAssigned(
+                        match = org.bindx.core.ModelMatch.EXACT,
+                        modelId = "gemma-4-E2B-it",
+                        displayName = "Gemma 4 E2B",
+                    ),
+                ),
+            ),
+        )
+        every { mockService.registerRecipe(recipe) } returns resolution
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val result = client.ensureReady(recipe)
+        assertTrue(result is EnsureReadyResult.Ready)
+        assertEquals(resolution, (result as EnsureReadyResult.Ready).resolution)
+    }
+
+    @Test
+    fun `ensureReady returns Degraded with unmet groups when any group is unsatisfied`() {
+        val unmetGroup = org.bindx.core.AiRecipeGroup(
+            groupId = "stt",
+            requiredModality = Modality.STT,
+            purpose = "Voice dictation",
+        )
+        val recipe = org.bindx.core.AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(
+                org.bindx.core.AiRecipeGroup(groupId = "chat", requiredModality = Modality.TEXT_LLM),
+                unmetGroup,
+            ),
+        )
+        val resolution = org.bindx.core.RecipeResolution(
+            groups = listOf(
+                org.bindx.core.RecipeGroupResolution("chat", Modality.TEXT_LLM, satisfied = true),
+                org.bindx.core.RecipeGroupResolution("stt", Modality.STT, satisfied = false),
+            ),
+        )
+        every { mockService.registerRecipe(recipe) } returns resolution
+
+        val clientConstructor = BindXClient::class.java.getDeclaredConstructor(Context::class.java, IBindXService::class.java)
+        clientConstructor.isAccessible = true
+        val client = clientConstructor.newInstance(mockContext, mockService)
+
+        val result = client.ensureReady(recipe)
+        assertTrue(result is EnsureReadyResult.Degraded)
+        assertEquals(listOf(unmetGroup), (result as EnsureReadyResult.Degraded).unmetGroups)
+    }
+
+    @Test
+    fun `buildRuntimeInstallIntent builds intent when mockPlayStorePackage is set`() {
+        val recipe = org.bindx.core.AiRecipe(
+            callingAppName = "Spoke Chat",
+            groups = listOf(org.bindx.core.AiRecipeGroup(groupId = "chat", requiredModality = Modality.TEXT_LLM)),
+        )
+        val prev = BindXClient.mockPlayStorePackage
+        try {
+            BindXClient.mockPlayStorePackage = "org.bindx.mockstore"
+            val intent = BindXClient.buildRuntimeInstallIntent(recipe)
+            org.junit.Assert.assertNotNull(intent)
+            assertEquals("org.bindx.mockstore", BindXClient.mockPlayStorePackage)
+        } finally {
+            BindXClient.mockPlayStorePackage = prev
+        }
+    }
+
+    @Test
     fun testStreamEventsEmitsModelAssignedEvent() = runTest {
         val callbackSlot = slot<IInferenceCallback>()
         val assigned = org.bindx.core.ModelAssigned(

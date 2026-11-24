@@ -240,6 +240,28 @@ class BindXClient(
         }
     }
 
+    /**
+     * Registers a batched [AiRecipe] with BindX Service and returns a quiet-by-default
+     * [EnsureReadyResult] (AST-04.1). Apps never assume Model Manager is installed.
+     */
+    fun ensureReady(recipe: org.bindx.core.AiRecipe): EnsureReadyResult {
+        return try {
+            val resolution = service.registerRecipe(recipe)
+            if (resolution.allSatisfied) {
+                EnsureReadyResult.Ready(resolution)
+            } else {
+                val unmetIds = resolution.groups.filter { !it.satisfied }.map { it.groupId }.toSet()
+                val unmetGroups = recipe.groups.filter { it.groupId in unmetIds }
+                EnsureReadyResult.Degraded(resolution, unmetGroups)
+            }
+        } catch (_: Exception) {
+            EnsureReadyResult.ServiceMissing(
+                installIntent = buildRuntimeInstallIntent(recipe),
+                referrerQuery = recipe.toReferrerQuery(),
+            )
+        }
+    }
+
     fun getAvailableModelsJson(modality: String = Modality.TEXT_LLM): String {
         return try {
             service.getAvailableModelsJson(modality)
@@ -1067,9 +1089,41 @@ class BindXClient(
         const val EXTRA_MODALITY = "EXTRA_MODALITY"
         const val EXTRA_PACKAGE_PAYLOAD = "EXTRA_PACKAGE_PAYLOAD"
         const val EXTRA_CALLING_APP_NAME = "EXTRA_CALLING_APP_NAME"
+        const val EXTRA_WISHLIST_PAYLOAD = "EXTRA_WISHLIST_PAYLOAD"
+
+        /**
+         * Debug-only override redirecting `market://details?id=org.bindx.runtime` intents to a
+         * Mock Play Store package for onboarding harness verification (AST-04.4).
+         */
+        @Volatile
+        var mockPlayStorePackage: String? = null
 
         fun isInstalled(context: Context): Boolean {
             return isPackageInstalled(context, BINDX_RUNTIME_PACKAGE)
+        }
+
+        fun buildRuntimeInstallIntent(recipe: org.bindx.core.AiRecipe): Intent {
+            val referrer = recipe.toReferrerQuery()
+            val encodedReferrer = Uri.encode(referrer)
+            val uri = Uri.parse("market://details?id=$BINDX_RUNTIME_PACKAGE&referrer=$encodedReferrer")
+            return Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                mockPlayStorePackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+                    setPackage(pkg)
+                    putExtra(Intent.EXTRA_REFERRER, Uri.parse("bindx://referrer?$referrer"))
+                }
+            }
+        }
+
+        fun checkServiceOrBuildInstall(
+            context: Context,
+            recipe: org.bindx.core.AiRecipe,
+        ): EnsureReadyResult.ServiceMissing? {
+            if (isInstalled(context)) return null
+            return EnsureReadyResult.ServiceMissing(
+                installIntent = buildRuntimeInstallIntent(recipe),
+                referrerQuery = recipe.toReferrerQuery(),
+            )
         }
 
         fun isManagerInstalled(context: Context): Boolean {
