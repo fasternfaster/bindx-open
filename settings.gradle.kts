@@ -23,3 +23,9 @@ rootProject.name = "bindx-open"
 
 include(":spec")
 include(":sdk")
+include(":sdk-ui")
+include(":sdk-vad")
+include(":sample-chat")
+include(":sample-tts")
+include(":sample-stt")
+include(":sample-image")

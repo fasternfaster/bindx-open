@@ -1,8 +1,9 @@
-﻿# BindX Sample Chat (Placeholder)
+﻿# BindX Sample Chat
 
-This module will contain the lightweight, open-source reference chat application (<200 lines of Jetpack Compose).
+Minimal reference consumer app demonstrating text & vision chat with `BindXClient` and `:sdk-ui`.
 
-It will demonstrate:
-1. Connecting to the on-device BindX Model Binder via BindXClient.connect().
-2. Inspecting available models via client.getAvailableModels().
-3. Streaming prompt completions via client.prompt(text).collect { token -> ... }.
+It demonstrates:
+1. Connecting to the BindX daemon via `rememberBindXConnection(setOf(Modality.TEXT_LLM, Modality.VISION))`.
+2. Picking a model from `client.getAvailableModels(...)` and tracking a session with `BindXClient.newSessionId()`.
+3. Attaching images with `ImageFrameLoader` + `FrameMemoryHelper.writeFrames(...)` for `Modality.VISION` turns.
+4. Reading `InferenceEvent.ContextTokens` for a live context gauge and compacting the conversation into a summary anchor.
