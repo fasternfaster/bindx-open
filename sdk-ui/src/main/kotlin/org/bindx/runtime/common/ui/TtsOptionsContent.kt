@@ -317,6 +317,8 @@ fun TtsOptionsContent(
     supportsMixedAudio: Boolean = false,
     /** Benchmark settings apply rules only; the voice stays on each candidate. */
     showVoice: Boolean = true,
+    /** Auto-speak belongs only in Spoke Chat settings, not in TTS playgrounds or Model Tuning. */
+    showAutoSpeak: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var voiceMenuExpanded by remember { mutableStateOf(false) }
@@ -331,14 +333,15 @@ fun TtsOptionsContent(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Auto-Speak Output Dropdown
-        Text(
-            text = "Auto-Speak Output",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF9E9E9E),
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        // Auto-Speak Output Dropdown (Spoke Chat settings only)
+        if (showAutoSpeak) {
+            Text(
+                text = "Auto-Speak Output",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF9E9E9E),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
 
         Box(modifier = Modifier.fillMaxWidth()) {
             Surface(
@@ -405,7 +408,8 @@ fun TtsOptionsContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+        }
 
         // Voice Prompt Dropdown (Phonon or LFM3 mixed audio models)
         if (showVoice && (isPhononModel || supportsMixedAudio)) {
@@ -834,6 +838,7 @@ fun TtsOptionsDialog(
     availableVoicePrompts: List<String> = listOf("Default (US)"),
     isPhononModel: Boolean = true,
     supportsMixedAudio: Boolean = false,
+    showAutoSpeak: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     var options by remember(modelId) {
@@ -896,6 +901,7 @@ fun TtsOptionsDialog(
                     availableVoicePrompts = effectiveVoicePrompts,
                     isPhononModel = isPhononModel,
                     supportsMixedAudio = supportsMixedAudio,
+                    showAutoSpeak = showAutoSpeak,
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))

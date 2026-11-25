@@ -3,6 +3,7 @@ package org.bindx.core
 import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import kotlinx.parcelize.WriteWith
 
 /**
  * Final TEXT_TO_IMAGE result (IMG-01.2).
@@ -25,7 +26,7 @@ data class GeneratedImage(
     /** File size in bytes. */
     val byteSize: Long,
     /** Diffusion params the engine actually ran with (after Hub resolution / clamp). */
-    val appliedParams: ImageGenerationParams? = null,
+    val appliedParams: @WriteWith<NullableImageGenerationParamsParceler> ImageGenerationParams? = null,
     /** Read-only descriptor of [filePath]; receiver closes it. */
     val imageFd: ParcelFileDescriptor? = null,
 ) : Parcelable {

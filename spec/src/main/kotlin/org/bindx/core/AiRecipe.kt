@@ -4,6 +4,7 @@ import android.os.Parcelable
 import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlinx.parcelize.Parcelize
+import kotlinx.parcelize.WriteWith
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -184,7 +185,7 @@ data class RecipeGroupResolution(
     val groupId: String,
     val requiredModality: String,
     val satisfied: Boolean,
-    val assigned: ModelAssigned? = null,
+    val assigned: @WriteWith<NullableModelAssignedParceler> ModelAssigned? = null,
 ) : Parcelable
 
 @Parcelize

@@ -3,8 +3,10 @@ package org.bindx.sample.chat
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,8 +67,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
+import org.bindx.client.ui.sample.SampleEngineStatusBar
 import org.bindx.client.ui.sample.SampleTheme
 import org.bindx.client.ui.sample.SampleTopBar
+import org.bindx.client.ui.sample.nextEngineStatus
 import org.bindx.client.ui.sample.rememberBindXConnection
 import org.bindx.core.ExecutionMode
 import org.bindx.core.FrameMemoryHelper
@@ -73,6 +78,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.common.frame.ImageFrameLoader
+import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 private data class ChatTurn(
     val role: String,
@@ -84,6 +90,10 @@ private data class ChatTurn(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             SampleTheme {
                 SampleChatScreen()
@@ -109,7 +119,9 @@ private fun SampleChatScreen() {
     val attachedUris = remember { mutableStateListOf<Uri>() }
     var inputText by remember { mutableStateOf("") }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var isRunning by remember { mutableStateOf(false) }
     var isCompacting by remember { mutableStateOf(false) }
+    var engineStatus by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // 2. Mint a client session ID so the daemon can reuse the KV cache across turns.
@@ -142,7 +154,9 @@ private fun SampleChatScreen() {
     fun clearChat() {
         activeJob?.cancel()
         activeJob = null
+        isRunning = false
         isCompacting = false
+        engineStatus = null
         messages.clear()
         attachedUris.clear()
         usedContextTokens = 0
@@ -156,11 +170,12 @@ private fun SampleChatScreen() {
         val model = selectedModel ?: return
         val prompt = inputText.trim()
         val uris = attachedUris.toList()
-        if ((prompt.isEmpty() && uris.isEmpty()) || activeJob?.isActive == true) return
+        if ((prompt.isEmpty() && uris.isEmpty()) || isRunning) return
 
         errorMessage = null
         inputText = ""
         attachedUris.clear()
+        isRunning = true
 
         val effectivePrompt = prompt.ifEmpty { "Describe the attached image(s)." }
         messages.add(ChatTurn(role = "User", text = effectivePrompt, imageCount = uris.size))
@@ -168,64 +183,82 @@ private fun SampleChatScreen() {
         messages.add(ChatTurn(role = "Assistant", text = ""))
 
         activeJob = scope.launch {
-            // 3. Build the base InferenceRequest. Use Modality.VISION when images are attached.
-            val baseRequest = InferenceRequest(
-                requestId = UUID.randomUUID().toString(),
-                sessionId = sessionId,
-                prompt = effectivePrompt,
-                modality = if (uris.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
-                preferredModelId = model.id,
-                executionMode = ExecutionMode.INTERACTIVE,
-                textParams = TextGenerationParams(maxTokens = 1024),
-            )
+            try {
+                // 3. Build the base InferenceRequest. Use Modality.VISION when images are attached.
+                val baseRequest = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    sessionId = sessionId,
+                    prompt = effectivePrompt,
+                    modality = if (uris.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
+                    preferredModelId = model.id,
+                    executionMode = ExecutionMode.INTERACTIVE,
+                    textParams = TextGenerationParams(maxTokens = 1024),
+                )
 
-            // 4. If images are attached, decode & downscale them on IO and attach them via
-            //    FrameMemoryHelper.attachFrames() (shared ashmem). BindXClient.streamEvents() closes them.
-            val request = if (uris.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    val maxEdge = model.maxImageEdge.takeIf { it > 0 } ?: 1024
-                    val frames = uris.map { uri ->
-                        ImageFrameLoader.load(context, uri, maxEdge = maxEdge).toFrameInput()
+                // 4. If images are attached, decode & downscale them on IO and attach them via
+                //    FrameMemoryHelper.attachFrames() (shared ashmem). BindXClient.streamEvents() closes them.
+                val request = if (uris.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        val maxEdge = model.maxImageEdge.takeIf { it > 0 } ?: 1024
+                        val frames = uris.map { uri ->
+                            ImageFrameLoader.load(context, uri, maxEdge = maxEdge).toFrameInput()
+                        }
+                        FrameMemoryHelper.attachFrames(baseRequest, frames)
                     }
-                    FrameMemoryHelper.attachFrames(baseRequest, frames)
+                } else {
+                    baseRequest
                 }
-            } else {
-                baseRequest
-            }
 
-            // 5. Stream tokens and context-gauge updates via BindXClient.streamEvents().
-            //    Cancelling this coroutine cancels the Flow and calls service.cancelInference().
-            val reply = StringBuilder()
-            client.streamEvents(request)
-                .catch { e -> errorMessage = e.message ?: "Inference failed" }
-                .collect { event ->
-                    when (event) {
-                        is InferenceEvent.Token -> {
-                            reply.append(event.text)
-                            messages[assistantIdx] = ChatTurn(role = "Assistant", text = reply.toString())
-                        }
-                        is InferenceEvent.ContextTokens -> {
-                            usedContextTokens = event.contextTokens
-                        }
-                        is InferenceEvent.Complete -> {
-                            if (usedContextTokens == 0) {
-                                usedContextTokens = event.promptTokens + event.completionTokens
+                // 5. Stream tokens and context-gauge updates via BindXClient.streamEvents().
+                //    Cancelling this coroutine cancels the Flow and calls service.cancelInference().
+                val reply = StringBuilder()
+                client.streamEvents(request)
+                    .catch { e -> errorMessage = e.message ?: "Inference failed" }
+                    .collect { event ->
+                        when (event) {
+                            // Surface daemon lifecycle phases (loading weights, shaders, warmup, generating).
+                            is InferenceEvent.StatusUpdate -> {
+                                engineStatus = nextEngineStatus(
+                                    engineStatus,
+                                    event.statusCode,
+                                    event.detailMessage,
+                                    event.elapsedMillis,
+                                )
                             }
+                            is InferenceEvent.Token -> {
+                                reply.append(event.text)
+                                messages[assistantIdx] = ChatTurn(role = "Assistant", text = reply.toString())
+                            }
+                            is InferenceEvent.ContextTokens -> {
+                                usedContextTokens = event.contextTokens
+                            }
+                            is InferenceEvent.Complete -> {
+                                if (usedContextTokens == 0) {
+                                    usedContextTokens = event.promptTokens + event.completionTokens
+                                }
+                            }
+                            is InferenceEvent.Error -> {
+                                errorMessage = "Error [${event.code}]: ${event.message}"
+                            }
+                            else -> Unit
                         }
-                        is InferenceEvent.Error -> {
-                            errorMessage = "Error [${event.code}]: ${event.message}"
-                        }
-                        else -> Unit
                     }
+            } finally {
+                if (activeJob == coroutineContext[Job]) {
+                    activeJob = null
+                    isRunning = false
+                    engineStatus = null
                 }
+            }
         }
     }
 
     fun compactContext() {
         val client = connection.client ?: return
         val model = selectedModel ?: return
-        if (messages.isEmpty() || activeJob?.isActive == true) return
+        if (messages.isEmpty() || isRunning) return
 
+        isRunning = true
         isCompacting = true
         errorMessage = null
 
@@ -236,51 +269,65 @@ private fun SampleChatScreen() {
                 "with a fresh context window. Preserve key facts, decisions, and open questions.\n\n$transcript"
 
         activeJob = scope.launch {
-            val summary = StringBuilder()
-            // Run summarization on a separate one-shot session ID so it doesn't pollute the old KV state.
-            val request = InferenceRequest(
-                requestId = UUID.randomUUID().toString(),
-                sessionId = BindXClient.newSessionId(),
-                prompt = summarizePrompt,
-                modality = Modality.TEXT_LLM,
-                preferredModelId = model.id,
-                executionMode = ExecutionMode.INTERACTIVE,
-                textParams = TextGenerationParams(maxTokens = 512),
-            )
-            client.streamEvents(request)
-                .catch { e ->
-                    errorMessage = "Compaction failed: ${e.message}"
-                    isCompacting = false
-                }
-                .collect { event ->
-                    when (event) {
-                        is InferenceEvent.Token -> summary.append(event.text)
-                        is InferenceEvent.Complete -> {
-                            // Replace the transcript with the single compacted anchor and reset sessionId.
-                            messages.clear()
-                            messages.add(
-                                ChatTurn(
-                                    role = "Context Summary",
-                                    text = summary.toString().trim(),
-                                    isSummary = true,
-                                ),
-                            )
-                            sessionId = BindXClient.newSessionId()
-                            usedContextTokens = event.completionTokens
-                            isCompacting = false
-                        }
-                        is InferenceEvent.Error -> {
-                            errorMessage = "Compaction error: ${event.message}"
-                            isCompacting = false
-                        }
-                        else -> Unit
+            try {
+                val summary = StringBuilder()
+                // Run summarization on a separate one-shot session ID so it doesn't pollute the old KV state.
+                val request = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    sessionId = BindXClient.newSessionId(),
+                    prompt = summarizePrompt,
+                    modality = Modality.TEXT_LLM,
+                    preferredModelId = model.id,
+                    executionMode = ExecutionMode.INTERACTIVE,
+                    textParams = TextGenerationParams(maxTokens = 512),
+                )
+                client.streamEvents(request)
+                    .catch { e ->
+                        errorMessage = "Compaction failed: ${e.message}"
+                        isCompacting = false
                     }
+                    .collect { event ->
+                        when (event) {
+                            is InferenceEvent.StatusUpdate -> {
+                                engineStatus = nextEngineStatus(
+                                    engineStatus,
+                                    event.statusCode,
+                                    event.detailMessage,
+                                    event.elapsedMillis,
+                                )
+                            }
+                            is InferenceEvent.Token -> summary.append(event.text)
+                            is InferenceEvent.Complete -> {
+                                // Replace the transcript with the single compacted anchor and reset sessionId.
+                                messages.clear()
+                                messages.add(
+                                    ChatTurn(
+                                        role = "Context Summary",
+                                        text = summary.toString().trim(),
+                                        isSummary = true,
+                                    ),
+                                )
+                                sessionId = BindXClient.newSessionId()
+                                usedContextTokens = event.completionTokens
+                                isCompacting = false
+                            }
+                            is InferenceEvent.Error -> {
+                                errorMessage = "Compaction error: ${event.message}"
+                                isCompacting = false
+                            }
+                            else -> Unit
+                        }
+                    }
+            } finally {
+                isCompacting = false
+                if (activeJob == coroutineContext[Job]) {
+                    activeJob = null
+                    isRunning = false
+                    engineStatus = null
                 }
-            isCompacting = false
+            }
         }
     }
-
-    val isRunning = activeJob?.isActive == true
 
     Scaffold(
         topBar = {
@@ -340,6 +387,7 @@ private fun SampleChatScreen() {
                         }
                     }
                 }
+                SampleEngineStatusBar(engineStatus)
             }
         },
         bottomBar = {
@@ -347,6 +395,7 @@ private fun SampleChatScreen() {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .imePadding()
                         .padding(8.dp),
                 ) {
@@ -388,6 +437,9 @@ private fun SampleChatScreen() {
                             onClick = {
                                 if (isRunning) {
                                     activeJob?.cancel()
+                                    activeJob = null
+                                    isRunning = false
+                                    engineStatus = null
                                 } else {
                                     sendTurn()
                                 }
@@ -423,7 +475,7 @@ private fun SampleChatScreen() {
                 state = listState,
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().lazyScrollPositionIndicator(listState),
             ) {
                 items(messages) { turn ->
                     val bg = when {

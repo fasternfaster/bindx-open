@@ -2,6 +2,7 @@ package org.bindx.core
 
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import kotlinx.parcelize.WriteWith
 
 /**
  * Two-way asked!=provided acknowledgement (IMG-01.2.3).
@@ -36,10 +37,10 @@ data class InferenceAck(
     val providedModelId: String? = null,
     val askedMinTier: String? = null,
     val providedModelTier: String? = null,
-    val askedTextParams: TextGenerationParams? = null,
-    val providedTextParams: TextGenerationParams? = null,
-    val askedImageParams: ImageGenerationParams? = null,
-    val providedImageParams: ImageGenerationParams? = null,
+    val askedTextParams: @WriteWith<NullableTextGenerationParamsParceler> TextGenerationParams? = null,
+    val providedTextParams: @WriteWith<NullableTextGenerationParamsParceler> TextGenerationParams? = null,
+    val askedImageParams: @WriteWith<NullableImageGenerationParamsParceler> ImageGenerationParams? = null,
+    val providedImageParams: @WriteWith<NullableImageGenerationParamsParceler> ImageGenerationParams? = null,
     /** Context window the turn would have used (Hub tuning or model default); set with [InferenceAckReason.RESOURCE_CONSTRAINT]. */
     val askedContextTokens: Int? = null,
     /** Context window the engine actually allocates for this turn. */

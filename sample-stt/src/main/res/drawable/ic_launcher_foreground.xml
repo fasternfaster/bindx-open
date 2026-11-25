@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Microphone capsule (STT: #3B82F6) -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M47,38 a7,7 0 0,1 14,0 v11 a7,7 0 0,1 -14,0 z" />
+    <!-- Cradle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M40,49 a14,14 0 0,0 28,0" />
+    <!-- Stem and base -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,63 v10 M45,73 h18" />
+</vector>

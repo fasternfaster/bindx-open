@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Stop
@@ -65,15 +66,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.client.InferenceEvent
 import org.bindx.client.ui.playground.ImagePlaygroundDefaults
+import org.bindx.client.ui.sample.SampleEngineStatusBar
 import org.bindx.client.ui.sample.SampleTheme
 import org.bindx.client.ui.sample.SampleTopBar
+import org.bindx.client.ui.sample.nextEngineStatus
 import org.bindx.client.ui.sample.rememberBindXConnection
 import org.bindx.core.InferenceStatus
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             SampleTheme {
                 SampleImageScreen()
@@ -108,6 +116,7 @@ private fun SampleImageScreen() {
     var isGenerating by remember { mutableStateOf(false) }
     var progressFraction by remember { mutableFloatStateOf(0f) }
     var statusHint by remember { mutableStateOf("Ready") }
+    var engineStatus by remember { mutableStateOf<String?>(null) }
     var specsLine by remember { mutableStateOf<String?>(null) }
     var displayBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -138,89 +147,108 @@ private fun SampleImageScreen() {
 
         activeJob = scope.launch {
             val t0 = System.currentTimeMillis()
-            // 2. Call BindXClient.generateImage() convenience API.
-            //    It streams StatusUpdate, DiffusionStep, PreviewFrame, ImageReady, and Complete.
-            client.generateImage(
-                prompt = cleanPrompt,
-                preferredModelId = model.id,
-                imageParams = params,
-                allowWebApi = false,
-            )
-                .catch { e ->
-                    isGenerating = false
-                    statusHint = "Failed"
-                    errorMessage = "Image generation failed: ${e.message}"
-                }
-                .collect { event ->
-                    when (event) {
-                        is InferenceEvent.StatusUpdate -> {
-                            statusHint = when (event.statusCode) {
-                                InferenceStatus.LOADING_WEIGHTS -> "Loading diffusion weights…"
-                                InferenceStatus.COMPILING_SHADERS -> "Compiling NPU/GPU graph…"
-                                InferenceStatus.WARMING_UP -> "Warming up…"
-                                InferenceStatus.GENERATING, InferenceStatus.WORKER_ALIVE -> "Denoising…"
-                                else -> "Processing…"
-                            }
-                        }
-                        is InferenceEvent.DiffusionStep -> {
-                            val p = event.progress
-                            progressFraction = (p.percent / 100f).coerceIn(0f, 1f)
-                            statusHint = "Step ${p.step}/${p.totalSteps} (${p.percent}%)"
-                        }
-                        is InferenceEvent.PreviewFrame -> {
-                            // Decode intermediate denoising preview off the main thread.
-                            val bmp = withContext(Dispatchers.Default) {
-                                BitmapFactory.decodeByteArray(event.preview.bytes, 0, event.preview.bytes.size)
-                            }
-                            if (bmp != null) displayBitmap = bmp
-                        }
-                        is InferenceEvent.ImageReady -> {
-                            // 3. Import bytes and close the ParcelFileDescriptor via ImagePlaygroundDefaults.
-                            val elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-                            val bytes = withContext(Dispatchers.IO) {
-                                ImagePlaygroundDefaults.importGeneratedImageBytes(event.image)
-                            }
-                            if (bytes != null) {
-                                val bmp = withContext(Dispatchers.Default) {
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                }
-                                if (bmp != null) {
-                                    displayBitmap = bmp
-                                    specsLine = ImagePlaygroundDefaults.formatSpecsLine(
-                                        width = event.image.width.takeIf { it > 0 } ?: bmp.width,
-                                        height = event.image.height.takeIf { it > 0 } ?: bmp.height,
-                                        byteSize = bytes.size.toLong(),
-                                        durationMs = elapsedMs,
-                                        mimeType = event.image.mimeType,
-                                    )
-                                }
-                            }
-                        }
-                        is InferenceEvent.Complete -> {
-                            isGenerating = false
-                            progressFraction = 1f
-                            statusHint = "Complete"
-                        }
-                        is InferenceEvent.Error -> {
-                            isGenerating = false
-                            statusHint = "Error"
-                            errorMessage = "Image error [${event.code}]: ${event.message}"
-                        }
-                        else -> Unit
+            try {
+                // 2. Call BindXClient.generateImage() convenience API.
+                //    It streams StatusUpdate, DiffusionStep, PreviewFrame, ImageReady, and Complete.
+                client.generateImage(
+                    prompt = cleanPrompt,
+                    preferredModelId = model.id,
+                    imageParams = params,
+                    allowWebApi = false,
+                )
+                    .catch { e ->
+                        isGenerating = false
+                        engineStatus = null
+                        statusHint = "Failed"
+                        errorMessage = "Image generation failed: ${e.message}"
                     }
-                }
-            isGenerating = false
+                    .collect { event ->
+                        when (event) {
+                            // Surface daemon lifecycle phases (loading weights, shaders, warmup, generating).
+                            is InferenceEvent.StatusUpdate -> {
+                                engineStatus = nextEngineStatus(
+                                    engineStatus,
+                                    event.statusCode,
+                                    event.detailMessage,
+                                    event.elapsedMillis,
+                                )
+                                statusHint = when (event.statusCode) {
+                                    InferenceStatus.LOADING_WEIGHTS -> "Loading diffusion weights…"
+                                    InferenceStatus.COMPILING_SHADERS -> "Compiling NPU/GPU graph…"
+                                    InferenceStatus.WARMING_UP -> "Warming up…"
+                                    InferenceStatus.GENERATING, InferenceStatus.WORKER_ALIVE -> "Denoising…"
+                                    else -> "Processing…"
+                                }
+                            }
+                            is InferenceEvent.DiffusionStep -> {
+                                val p = event.progress
+                                progressFraction = (p.percent / 100f).coerceIn(0f, 1f)
+                                statusHint = "Step ${p.step}/${p.totalSteps} (${p.percent}%)"
+                            }
+                            is InferenceEvent.PreviewFrame -> {
+                                // Decode intermediate denoising preview off the main thread.
+                                val bmp = withContext(Dispatchers.Default) {
+                                    BitmapFactory.decodeByteArray(event.preview.bytes, 0, event.preview.bytes.size)
+                                }
+                                if (bmp != null) displayBitmap = bmp
+                            }
+                            is InferenceEvent.ImageReady -> {
+                                // 3. Import bytes and close the ParcelFileDescriptor via ImagePlaygroundDefaults.
+                                val elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                                val bytes = withContext(Dispatchers.IO) {
+                                    ImagePlaygroundDefaults.importGeneratedImageBytes(event.image)
+                                }
+                                if (bytes != null) {
+                                    val bmp = withContext(Dispatchers.Default) {
+                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    }
+                                    if (bmp != null) {
+                                        displayBitmap = bmp
+                                        specsLine = ImagePlaygroundDefaults.formatSpecsLine(
+                                            width = event.image.width.takeIf { it > 0 } ?: bmp.width,
+                                            height = event.image.height.takeIf { it > 0 } ?: bmp.height,
+                                            byteSize = bytes.size.toLong(),
+                                            durationMs = elapsedMs,
+                                            mimeType = event.image.mimeType,
+                                        )
+                                    }
+                                }
+                            }
+                            is InferenceEvent.Complete -> {
+                                isGenerating = false
+                                engineStatus = null
+                                progressFraction = 1f
+                                statusHint = "Complete"
+                            }
+                            is InferenceEvent.Error -> {
+                                isGenerating = false
+                                engineStatus = null
+                                statusHint = "Error"
+                                errorMessage = "Image error [${event.code}]: ${event.message}"
+                            }
+                            else -> Unit
+                        }
+                    }
+            } finally {
+                engineStatus = null
+                isGenerating = false
+            }
         }
     }
 
     Scaffold(
-        topBar = { SampleTopBar(title = "Sample Image Gen", connection = connection) },
+        topBar = {
+            Column {
+                SampleTopBar(title = "Sample Image Gen", connection = connection)
+                SampleEngineStatusBar(engineStatus)
+            }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScrollWithIndicator(rememberScrollState())
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -289,6 +317,7 @@ private fun SampleImageScreen() {
                     if (isGenerating) {
                         activeJob?.cancel()
                         isGenerating = false
+                        engineStatus = null
                         statusHint = "Cancelled"
                     } else {
                         generate()

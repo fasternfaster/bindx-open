@@ -9,8 +9,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Clear
@@ -73,8 +74,10 @@ import org.bindx.client.InferenceEvent
 import org.bindx.client.ui.playground.DecodedWav
 import org.bindx.client.ui.playground.PlaygroundAudioPlayerCard
 import org.bindx.client.ui.playground.TtsAudioHelper
+import org.bindx.client.ui.sample.SampleEngineStatusBar
 import org.bindx.client.ui.sample.SampleTheme
 import org.bindx.client.ui.sample.SampleTopBar
+import org.bindx.client.ui.sample.nextEngineStatus
 import org.bindx.client.ui.sample.rememberBindXConnection
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
@@ -85,6 +88,7 @@ import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.common.audio.AudioDecoder
 import org.bindx.runtime.common.audio.MicAudioRecorder
 import org.bindx.runtime.common.ui.audio.AudioWaveformVisualizer
+import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 private enum class SttInputMode(val label: String, val icon: ImageVector) {
     BATCH("Batch", Icons.Default.Mic),
@@ -95,6 +99,10 @@ private enum class SttInputMode(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             SampleTheme {
                 SampleSttScreen()
@@ -117,6 +125,7 @@ private fun SampleSttScreen() {
     var isTranscribing by remember { mutableStateOf(false) }
     var liveRms by remember { mutableFloatStateOf(0f) }
     var statusHint by remember { mutableStateOf("Ready") }
+    var engineStatus by remember { mutableStateOf<String?>(null) }
     var transcript by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -151,6 +160,7 @@ private fun SampleSttScreen() {
         activeJob?.cancel()
         activeJob = null
         isTranscribing = false
+        engineStatus = null
         liveRms = 0f
     }
 
@@ -192,11 +202,23 @@ private fun SampleSttScreen() {
                     withContext(Dispatchers.Main) {
                         errorMessage = "STT error: ${e.message}"
                         isTranscribing = false
+                        engineStatus = null
                         statusHint = "Failed"
                     }
                 }
                 .collect { event ->
                     when (event) {
+                        // Surface daemon lifecycle phases (loading weights, shaders, warmup, generating).
+                        is InferenceEvent.StatusUpdate -> {
+                            withContext(Dispatchers.Main) {
+                                engineStatus = nextEngineStatus(
+                                    engineStatus,
+                                    event.statusCode,
+                                    event.detailMessage,
+                                    event.elapsedMillis,
+                                )
+                            }
+                        }
                         is InferenceEvent.Token -> {
                             out.append(event.text)
                             withContext(Dispatchers.Main) { transcript = out.toString() }
@@ -204,6 +226,7 @@ private fun SampleSttScreen() {
                         is InferenceEvent.Complete -> {
                             withContext(Dispatchers.Main) {
                                 isTranscribing = false
+                                engineStatus = null
                                 statusHint = "Complete"
                             }
                         }
@@ -211,13 +234,17 @@ private fun SampleSttScreen() {
                             withContext(Dispatchers.Main) {
                                 errorMessage = "STT error [${event.code}]: ${event.message}"
                                 isTranscribing = false
+                                engineStatus = null
                                 statusHint = "Error"
                             }
                         }
                         else -> Unit
                     }
                 }
-            withContext(Dispatchers.Main) { isTranscribing = false }
+            withContext(Dispatchers.Main) {
+                isTranscribing = false
+                engineStatus = null
+            }
         }
     }
 
@@ -281,7 +308,20 @@ private fun SampleSttScreen() {
                 client.streamEvents(request)
                     .catch { e -> withContext(Dispatchers.Main) { errorMessage = e.message } }
                     .collect { ev ->
-                        if (ev is InferenceEvent.Token) chunkText.append(ev.text)
+                        when (ev) {
+                            is InferenceEvent.StatusUpdate -> {
+                                withContext(Dispatchers.Main) {
+                                    engineStatus = nextEngineStatus(
+                                        engineStatus,
+                                        ev.statusCode,
+                                        ev.detailMessage,
+                                        ev.elapsedMillis,
+                                    )
+                                }
+                            }
+                            is InferenceEvent.Token -> chunkText.append(ev.text)
+                            else -> Unit
+                        }
                     }
                 val trimmed = chunkText.toString().trim()
                 if (trimmed.isNotEmpty()) {
@@ -292,6 +332,7 @@ private fun SampleSttScreen() {
             }
             withContext(Dispatchers.Main) {
                 isTranscribing = false
+                engineStatus = null
                 statusHint = "Complete (${meta.chunkCount} chunks)"
             }
         }
@@ -401,6 +442,23 @@ private fun SampleSttScreen() {
                 }
                 .collect { event ->
                     when (event) {
+                        is AudioStreamEvent.Ready -> {
+                            withContext(Dispatchers.Main) {
+                                engineStatus = null
+                                statusHint = "Listening…"
+                            }
+                        }
+                        // Surface daemon lifecycle phases during live audio streaming.
+                        is AudioStreamEvent.StatusUpdate -> {
+                            withContext(Dispatchers.Main) {
+                                engineStatus = nextEngineStatus(
+                                    engineStatus,
+                                    event.statusCode,
+                                    event.detailMessage,
+                                    event.elapsedMillis,
+                                )
+                            }
+                        }
                         is AudioStreamEvent.PartialToken -> {
                             val partial = event.text.trim()
                             val combined = if (committed.isBlank()) partial else "$committed $partial"
@@ -444,18 +502,21 @@ private fun SampleSttScreen() {
 
     Scaffold(
         topBar = {
-            SampleTopBar(
-                title = "Sample STT",
-                connection = connection,
-                modelBadge = { m -> m.sttMode.takeIf { it.isNotBlank() } },
-            )
+            Column {
+                SampleTopBar(
+                    title = "Sample STT",
+                    connection = connection,
+                    modelBadge = { m -> m.sttMode.takeIf { it.isNotBlank() } },
+                )
+                SampleEngineStatusBar(engineStatus)
+            }
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScrollWithIndicator(rememberScrollState())
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
