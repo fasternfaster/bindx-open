@@ -30,4 +30,4 @@ includeBuild("../bindx-open") {
 ### Critical Rules
 - **Contract Parity**: Do NOT change AIDL signatures or parcelable fields in `bindx-open` without updating the daemon implementation in `bindx-platform/bindx-service` (and vice-versa).
 - **Public API Stability**: The client SDK (`BindXClient`) is the public developer-facing surface. Keep APIs ergonomic, backward-compatible, and coroutine-friendly (Kotlin `Flow`).
-- **Git Separation**: Commit and verify changes independently in `bindx-open` using `git status` and git commands within `c:/Users/levst/source/repos/bindx-open`.
+- **Git Separation**: Commit and verify changes independently in `bindx-open` using `git status` and git commands within the `bindx-open` repository root.
