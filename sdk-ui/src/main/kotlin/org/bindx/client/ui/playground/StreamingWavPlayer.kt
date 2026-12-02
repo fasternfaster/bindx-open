@@ -3,6 +3,7 @@ package org.bindx.client.ui.playground
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
@@ -21,7 +22,9 @@ import org.bindx.runtime.common.audio.Pcm16OddTail
  * Plays a growing WAV byte stream. The first 44 bytes are the header; later bytes are PCM16.
  * [release] stops the track. A finished clip is left playing so the tail is not cut off.
  */
-class StreamingWavPlayer {
+class StreamingWavPlayer(
+    initialSpeed: Float = 1.0f,
+) {
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
     private val header = ByteArrayOutputStream()
     private var track: AudioTrack? = null
@@ -31,8 +34,19 @@ class StreamingWavPlayer {
     private var bufferBytes: Int = 0
     private val framesWritten = AtomicInteger(0)
     private var released = false
+    @Volatile private var playbackSpeed: Float = initialSpeed.coerceIn(0.5f, 2.0f)
     var started: Boolean = false
         private set
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else 1.0f
+        playbackSpeed = clamped
+        val current = track ?: return
+        try {
+            current.playbackParams = PlaybackParams().setSpeed(clamped).setPitch(1.0f)
+        } catch (_: Exception) {
+        }
+    }
 
     fun push(chunk: ByteArray, scope: CoroutineScope) {
         if (chunk.isEmpty()) return
@@ -52,6 +66,10 @@ class StreamingWavPlayer {
             if (rate <= 0) return
             val opened = openTrack(rate) ?: return
             track = opened
+            try {
+                opened.playbackParams = PlaybackParams().setSpeed(playbackSpeed).setPitch(1.0f)
+            } catch (_: Exception) {
+            }
             opened.play()
             started = true
             writer = scope.launch(Dispatchers.IO) {
@@ -87,7 +105,7 @@ class StreamingWavPlayer {
         val rate = sampleRate
         val need = framesWritten.get()
         if (rate <= 0 || need <= 0) return
-        val bufferMs = bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2)
+        val bufferMs = (bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2) / playbackSpeed.toDouble()).toLong()
         val speakerMs = 400L
         val deadline = SystemClock.elapsedRealtime() + bufferMs + speakerMs
         while (currentCoroutineContext().isActive && !released) {

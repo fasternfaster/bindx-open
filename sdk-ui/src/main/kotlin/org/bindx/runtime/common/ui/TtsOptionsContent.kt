@@ -34,6 +34,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +70,7 @@ data class TtsRuleOptions(
     val homographs: Boolean = true,
     val leetspeak: Boolean = false,
     val mixedAudio: Boolean = false,
+    val speed: Float = DEFAULT_SPEED,
 ) {
     val isMixedAudio: Boolean
         get() = autoSpeak == AUTO_SPEAK_NATIVE_MIXED || mixedAudio
@@ -87,11 +90,40 @@ data class TtsRuleOptions(
         // buggy and did not work well with the selected voice and the system prompt together.
         const val AUTO_SPEAK_NATIVE_MIXED = "Native Mixed (Answer)"
 
-        fun fromPreset(preset: String, voicePrompt: String = "Default (US)", autoSpeak: String = AUTO_SPEAK_OFF): TtsRuleOptions = when (preset) {
+        const val MIN_SPEED = 0.5f
+        const val MAX_SPEED = 2.0f
+        const val DEFAULT_SPEED = 1.0f
+
+        fun clampSpeed(speed: Float): Float {
+            if (!speed.isFinite()) return DEFAULT_SPEED
+            return speed.coerceIn(MIN_SPEED, MAX_SPEED)
+        }
+
+        fun quantizeSpeed(speed: Float): Float {
+            val clamped = clampSpeed(speed)
+            return kotlin.math.round(clamped * 20f) / 20f
+        }
+
+        fun formatSpeedLabel(speed: Float): String {
+            val clamped = clampSpeed(speed)
+            val rounded = kotlin.math.round(clamped * 100f) / 100f
+            val raw = String.format(java.util.Locale.US, "%.2f", rounded)
+                .trimEnd('0')
+                .trimEnd('.')
+            return "${raw}x"
+        }
+
+        fun fromPreset(
+            preset: String,
+            voicePrompt: String = "Default (US)",
+            autoSpeak: String = AUTO_SPEAK_OFF,
+            speed: Float = DEFAULT_SPEED,
+        ): TtsRuleOptions = when (preset) {
             "None" -> TtsRuleOptions(
                 preset = "None",
                 autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
+                speed = clampSpeed(speed),
                 codeBlocks = false,
                 acronyms = false,
                 mathSymbols = false,
@@ -108,6 +140,7 @@ data class TtsRuleOptions(
                 preset = "Developer",
                 autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
+                speed = clampSpeed(speed),
                 codeBlocks = true,
                 acronyms = true,
                 mathSymbols = true,
@@ -124,6 +157,7 @@ data class TtsRuleOptions(
                 preset = "Accessibility",
                 autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
+                speed = clampSpeed(speed),
                 codeBlocks = false,
                 acronyms = true,
                 mathSymbols = true,
@@ -140,6 +174,7 @@ data class TtsRuleOptions(
                 preset = "Casual",
                 autoSpeak = autoSpeak,
                 voicePrompt = voicePrompt,
+                speed = clampSpeed(speed),
                 codeBlocks = false,
                 acronyms = false,
                 mathSymbols = false,
@@ -260,18 +295,26 @@ object TtsOptionsPrefs {
             "narrator" -> "Narrator (US)"
             else -> rawVoice
         }
+        val speed = TtsRuleOptions.clampSpeed(sp.getFloat("speed_$modelId", TtsRuleOptions.DEFAULT_SPEED))
         val base = if (preset != "Custom") {
-            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak).copy(mixedAudio = false)
+            TtsRuleOptions.fromPreset(preset, voicePrompt, autoSpeak, speed).copy(mixedAudio = false)
         } else {
-            customOptions(modelId, voicePrompt, autoSpeak, sp).copy(mixedAudio = false)
+            customOptions(modelId, voicePrompt, autoSpeak, speed, sp).copy(mixedAudio = false)
         }
         return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
     }
 
-    private fun customOptions(modelId: String, voicePrompt: String, autoSpeak: String, sp: android.content.SharedPreferences): TtsRuleOptions = TtsRuleOptions(
+    private fun customOptions(
+        modelId: String,
+        voicePrompt: String,
+        autoSpeak: String,
+        speed: Float,
+        sp: android.content.SharedPreferences,
+    ): TtsRuleOptions = TtsRuleOptions(
         preset = "Custom",
         voicePrompt = voicePrompt,
         autoSpeak = autoSpeak,
+        speed = speed,
         codeBlocks = sp.getBoolean("dial_code_$modelId", false),
         acronyms = sp.getBoolean("dial_acronym_$modelId", false),
         mathSymbols = sp.getBoolean("dial_math_$modelId", false),
@@ -291,6 +334,7 @@ object TtsOptionsPrefs {
             .putString("voice_prompt_$modelId", options.voicePrompt)
             .putString("auto_speak_$modelId", options.autoSpeak)
             .putBoolean("mixed_audio_$modelId", options.isMixedAudio)
+            .putFloat("speed_$modelId", TtsRuleOptions.clampSpeed(options.speed))
             .putBoolean("dial_code_$modelId", options.codeBlocks)
             .putBoolean("dial_acronym_$modelId", options.acronyms)
             .putBoolean("dial_math_$modelId", options.mathSymbols)
@@ -319,6 +363,8 @@ fun TtsOptionsContent(
     showVoice: Boolean = true,
     /** Auto-speak belongs only in Spoke Chat settings, not in TTS playgrounds or Model Tuning. */
     showAutoSpeak: Boolean = false,
+    /** Playback speed slider (0.5x–2.0x). Hidden in linguistic benchmark settings. */
+    showSpeed: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var voiceMenuExpanded by remember { mutableStateOf(false) }
@@ -476,6 +522,69 @@ fun TtsOptionsContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
+        // Playback Speed Slider (0.5x - 2.0x)
+        if (showSpeed) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Playback Speed",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF9E9E9E),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (kotlin.math.abs(options.speed - TtsRuleOptions.DEFAULT_SPEED) >= 0.01f) {
+                        Text(
+                            text = "Reset",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF9E9E9E),
+                            modifier = Modifier.clickable {
+                                onOptionsChanged(options.copy(speed = TtsRuleOptions.DEFAULT_SPEED))
+                            },
+                        )
+                    }
+                    Text(
+                        text = TtsRuleOptions.formatSpeedLabel(options.speed),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentGreen,
+                    )
+                }
+            }
+            Slider(
+                value = TtsRuleOptions.clampSpeed(options.speed),
+                onValueChange = { raw ->
+                    onOptionsChanged(options.copy(speed = TtsRuleOptions.quantizeSpeed(raw)))
+                },
+                valueRange = TtsRuleOptions.MIN_SPEED..TtsRuleOptions.MAX_SPEED,
+                steps = 29,
+                colors = SliderDefaults.colors(
+                    thumbColor = accentGreen,
+                    activeTrackColor = accentGreen,
+                    inactiveTrackColor = Color(0xFF333333),
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("0.5x", fontSize = 10.sp, color = Color(0xFF777777))
+                Text("1x", fontSize = 10.sp, color = Color(0xFF777777))
+                Text("2x", fontSize = 10.sp, color = Color(0xFF777777))
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
         // Rule Style Presets Dropdown
         Text(
             text = "Rule Style Presets",
@@ -542,7 +651,7 @@ fun TtsOptionsContent(
                                 onOptionsChanged(options.copy(preset = "Custom"))
                                 dialsExpanded = true
                             } else {
-                                onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt, options.autoSpeak))
+                                onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt, options.autoSpeak, options.speed))
                             }
                         },
                     )

@@ -66,4 +66,22 @@ class TtsOptionsTest {
         val thinkingAnswer = TtsRuleOptions.fromPreset("Custom", autoSpeak = TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER)
         assertEquals(TtsRuleOptions.AUTO_SPEAK_THINKING_ANSWER, thinkingAnswer.autoSpeak)
     }
+
+    @Test
+    fun speedDefaultsClampsFormatsAndSurvivesPresetSwitch() {
+        val defaultOptions = TtsRuleOptions.fromPreset("Casual")
+        assertEquals(1.0f, defaultOptions.speed, 0.0001f)
+        assertEquals("1x", TtsRuleOptions.formatSpeedLabel(1.0f))
+        assertEquals("0.5x", TtsRuleOptions.formatSpeedLabel(0.5f))
+        assertEquals("1.25x", TtsRuleOptions.formatSpeedLabel(1.25f))
+        assertEquals("1.5x", TtsRuleOptions.formatSpeedLabel(1.5f))
+        assertEquals("2x", TtsRuleOptions.formatSpeedLabel(2.0f))
+
+        assertEquals(0.5f, TtsRuleOptions.clampSpeed(0.1f), 0.0001f)
+        assertEquals(2.0f, TtsRuleOptions.clampSpeed(3.0f), 0.0001f)
+        assertEquals(1.0f, TtsRuleOptions.clampSpeed(Float.NaN), 0.0001f)
+
+        val dev = TtsRuleOptions.fromPreset("Developer", speed = 1.5f)
+        assertEquals(1.5f, dev.speed, 0.0001f)
+    }
 }
