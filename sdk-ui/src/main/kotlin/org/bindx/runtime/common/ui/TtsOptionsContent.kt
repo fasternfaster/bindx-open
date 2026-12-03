@@ -46,7 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -97,6 +99,11 @@ data class TtsRuleOptions(
         fun clampSpeed(speed: Float): Float {
             if (!speed.isFinite()) return DEFAULT_SPEED
             return speed.coerceIn(MIN_SPEED, MAX_SPEED)
+        }
+
+        fun speedFraction(speed: Float): Float {
+            val clamped = clampSpeed(speed)
+            return (clamped - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)
         }
 
         fun quantizeSpeed(speed: Float): Float {
@@ -574,14 +581,10 @@ fun TtsOptionsContent(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(
+            PlaybackSpeedScaleLabels(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("0.5x", fontSize = 10.sp, color = Color(0xFF777777))
-                Text("1x", fontSize = 10.sp, color = Color(0xFF777777))
-                Text("2x", fontSize = 10.sp, color = Color(0xFF777777))
-            }
+                fontSize = 10.sp,
+            )
             Spacer(modifier = Modifier.height(16.dp))
         }
 
@@ -1026,6 +1029,52 @@ fun TtsOptionsDialog(
                 ) {
                     Text("Done", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+internal fun playbackSpeedLabelX(
+    totalWidthPx: Int,
+    thumbInsetPx: Int,
+    labelWidthPx: Int,
+    fraction: Float,
+): Int {
+    val trackWidth = (totalWidthPx - 2 * thumbInsetPx).coerceAtLeast(0)
+    val centerX = thumbInsetPx + kotlin.math.round(trackWidth * fraction.coerceIn(0f, 1f)).toInt()
+    return (centerX - labelWidthPx / 2).coerceIn(0, (totalWidthPx - labelWidthPx).coerceAtLeast(0))
+}
+
+@Composable
+fun PlaybackSpeedScaleLabels(
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 10.sp,
+    defaultLabel: String = "1x",
+    defaultColor: Color = Color(0xFF777777),
+    edgeColor: Color = Color(0xFF777777),
+) {
+    val fractions = listOf(
+        0f,
+        TtsRuleOptions.speedFraction(TtsRuleOptions.DEFAULT_SPEED),
+        1f,
+    )
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Text("0.5x", fontSize = fontSize, color = edgeColor)
+            Text(defaultLabel, fontSize = fontSize, color = defaultColor)
+            Text("2x", fontSize = fontSize, color = edgeColor)
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(loose) }
+        val totalWidth = constraints.maxWidth
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        val thumbInsetPx = 10.dp.roundToPx()
+        layout(totalWidth, height) {
+            placeables.forEachIndexed { index, placeable ->
+                val x = playbackSpeedLabelX(totalWidth, thumbInsetPx, placeable.width, fractions[index])
+                placeable.placeRelative(x = x, y = 0)
             }
         }
     }

@@ -2,7 +2,9 @@ package org.bindx.client.ui.playground
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.util.Log
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,12 +50,27 @@ fun PlaygroundAudioPlayerCard(
     /** Live synthesis is still playing. The control stops that track and does not start the file. */
     livePlaying: Boolean = false,
     onStopLive: () -> Unit = {},
+    playbackSpeed: Float = TtsRuleOptions.DEFAULT_SPEED,
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableIntStateOf(0) }
     var totalDurationMs by remember { mutableIntStateOf(0) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var isExpanded by remember { mutableStateOf(false) }
+    val targetSpeed by rememberUpdatedState(TtsRuleOptions.clampSpeed(playbackSpeed))
+    var appliedSpeed by remember(audioFile) { mutableFloatStateOf(Float.NaN) }
+
+    fun startWithCurrentSpeed(mp: MediaPlayer) {
+        if (appliedSpeed != targetSpeed) {
+            if (applyPlaybackSpeed(mp, targetSpeed)) {
+                appliedSpeed = targetSpeed
+            }
+        }
+        if (!mp.isPlaying) {
+            mp.start()
+        }
+        isPlaying = true
+    }
 
     DisposableEffect(audioFile) {
         if (audioFile != null && audioFile.exists()) {
@@ -79,8 +96,7 @@ fun PlaygroundAudioPlayerCard(
                 }
                 mediaPlayer = mp
                 if (autoPlay && !livePlaying) {
-                    mp.start()
-                    isPlaying = true
+                    startWithCurrentSpeed(mp)
                 }
             } catch (e: Exception) {
                 Log.w("PlaygroundAudio", "Failed to init MediaPlayer: ${e.message}")
@@ -93,6 +109,15 @@ fun PlaygroundAudioPlayerCard(
             } catch (_: Exception) {}
             mediaPlayer = null
             isPlaying = false
+        }
+    }
+
+    LaunchedEffect(targetSpeed, mediaPlayer) {
+        val mp = mediaPlayer ?: return@LaunchedEffect
+        if (shouldApplyLivePlaybackSpeed(isPlaying, appliedSpeed, targetSpeed)) {
+            if (applyPlaybackSpeed(mp, targetSpeed)) {
+                appliedSpeed = targetSpeed
+            }
         }
     }
 
@@ -148,8 +173,7 @@ fun PlaygroundAudioPlayerCard(
                                         mp.pause()
                                         isPlaying = false
                                     } else {
-                                        mp.start()
-                                        isPlaying = true
+                                        startWithCurrentSpeed(mp)
                                     }
                                 }
                             }
@@ -290,4 +314,19 @@ private fun wavFileSampleRate(file: File): Int? = try {
     if (read < 28) null else wavSampleRate(header)
 } catch (_: Exception) {
     null
+}
+
+internal fun shouldApplyLivePlaybackSpeed(
+    isPlaying: Boolean,
+    appliedSpeed: Float,
+    targetSpeed: Float,
+): Boolean = isPlaying && appliedSpeed != targetSpeed
+
+private fun applyPlaybackSpeed(mp: MediaPlayer, speed: Float): Boolean = try {
+    val params = runCatching { mp.playbackParams }.getOrElse { PlaybackParams() }
+    mp.playbackParams = params.setSpeed(speed).setPitch(1.0f)
+    true
+} catch (e: Exception) {
+    Log.w("PlaygroundAudio", "Failed to set playback speed $speed: ${e.message}")
+    false
 }

@@ -65,11 +65,11 @@ class StreamingWavPlayer(
                 ((all[27].toInt() and 0xFF) shl 24)
             if (rate <= 0) return
             val opened = openTrack(rate) ?: return
-            track = opened
             try {
                 opened.playbackParams = PlaybackParams().setSpeed(playbackSpeed).setPitch(1.0f)
             } catch (_: Exception) {
             }
+            track = opened
             opened.play()
             started = true
             writer = scope.launch(Dispatchers.IO) {
@@ -105,7 +105,7 @@ class StreamingWavPlayer(
         val rate = sampleRate
         val need = framesWritten.get()
         if (rate <= 0 || need <= 0) return
-        val bufferMs = (bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2) / playbackSpeed.toDouble()).toLong()
+        val bufferMs = (bufferBytes.coerceAtLeast(1) * 1000L / (rate * 2) / 0.5).toLong()
         val speakerMs = 400L
         val deadline = SystemClock.elapsedRealtime() + bufferMs + speakerMs
         while (currentCoroutineContext().isActive && !released) {

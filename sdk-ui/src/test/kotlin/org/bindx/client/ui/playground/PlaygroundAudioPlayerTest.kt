@@ -1,8 +1,11 @@
 package org.bindx.client.ui.playground
 
+import org.bindx.client.ui.playground.shouldApplyLivePlaybackSpeed
 import org.bindx.client.ui.playground.wavSampleRate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaygroundAudioPlayerTest {
@@ -24,5 +27,14 @@ class PlaygroundAudioPlayerTest {
     fun nonWavOrShortHeaderHasNoSampleRate() {
         assertNull(wavSampleRate(header("AVI ", 16000)))
         assertNull(wavSampleRate(ByteArray(10)))
+    }
+
+    @Test
+    fun livePlaybackSpeedOnlyAppliesWhilePlaying() {
+        assertFalse(shouldApplyLivePlaybackSpeed(isPlaying = false, appliedSpeed = Float.NaN, targetSpeed = 1.5f))
+        assertFalse(shouldApplyLivePlaybackSpeed(isPlaying = false, appliedSpeed = 1.0f, targetSpeed = 1.5f))
+        assertTrue(shouldApplyLivePlaybackSpeed(isPlaying = true, appliedSpeed = Float.NaN, targetSpeed = 1.5f))
+        assertTrue(shouldApplyLivePlaybackSpeed(isPlaying = true, appliedSpeed = 1.0f, targetSpeed = 1.5f))
+        assertFalse(shouldApplyLivePlaybackSpeed(isPlaying = true, appliedSpeed = 1.5f, targetSpeed = 1.5f))
     }
 }
