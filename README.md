@@ -14,15 +14,15 @@ BindX allows Android applications to perform fast, on-device AI inference (text,
 
 ### 1. Add Dependency
 
-`kotlin
+```kotlin
 dependencies {
     implementation("org.bindx:client:1.0.0")
 }
-`
+```
 
 ### 2. Connect & Stream Inference
 
-`kotlin
+```kotlin
 val client = BindXClient(context)
 
 lifecycleScope.launch {
@@ -42,7 +42,7 @@ lifecycleScope.launch {
         }
     }
 }
-`
+```
 
 ## License
 
