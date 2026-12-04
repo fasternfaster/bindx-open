@@ -87,9 +87,11 @@ class TtsOptionsTest {
 
     @Test
     fun speedFractionAndLabelAlignmentMatchSliderTrack() {
+        assertEquals(listOf(0.5f, 1.0f, 1.5f, 2.0f), PLAYBACK_SPEED_SCALE_STOPS)
         assertEquals(0f, TtsRuleOptions.speedFraction(0.5f), 0.0001f)
         assertEquals(0f, TtsRuleOptions.speedFraction(0.1f), 0.0001f)
         assertEquals(1f / 3f, TtsRuleOptions.speedFraction(1.0f), 0.0001f)
+        assertEquals(2f / 3f, TtsRuleOptions.speedFraction(1.5f), 0.0001f)
         assertEquals(1f, TtsRuleOptions.speedFraction(2.0f), 0.0001f)
         assertEquals(1f, TtsRuleOptions.speedFraction(3.0f), 0.0001f)
 
@@ -97,9 +99,14 @@ class TtsOptionsTest {
         val thumbInset = 10
         val labelWidth = 20
         val oneXCenter = thumbInset + (totalWidth - 2 * thumbInset) / 3
+        val onePointFiveXCenter = thumbInset + (totalWidth - 2 * thumbInset) * 2 / 3
         assertEquals(
             oneXCenter - labelWidth / 2,
             playbackSpeedLabelX(totalWidth, thumbInset, labelWidth, TtsRuleOptions.speedFraction(1.0f)),
+        )
+        assertEquals(
+            onePointFiveXCenter - labelWidth / 2,
+            playbackSpeedLabelX(totalWidth, thumbInset, labelWidth, TtsRuleOptions.speedFraction(1.5f)),
         )
         assertEquals(0, playbackSpeedLabelX(totalWidth, thumbInset, 30, 0f))
         assertEquals(totalWidth - 24, playbackSpeedLabelX(totalWidth, thumbInset, 24, 1f))

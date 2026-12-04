@@ -1045,6 +1045,13 @@ internal fun playbackSpeedLabelX(
     return (centerX - labelWidthPx / 2).coerceIn(0, (totalWidthPx - labelWidthPx).coerceAtLeast(0))
 }
 
+internal val PLAYBACK_SPEED_SCALE_STOPS = listOf(
+    TtsRuleOptions.MIN_SPEED,
+    TtsRuleOptions.DEFAULT_SPEED,
+    1.5f,
+    TtsRuleOptions.MAX_SPEED,
+)
+
 @Composable
 fun PlaybackSpeedScaleLabels(
     modifier: Modifier = Modifier,
@@ -1053,17 +1060,17 @@ fun PlaybackSpeedScaleLabels(
     defaultColor: Color = Color(0xFF777777),
     edgeColor: Color = Color(0xFF777777),
 ) {
-    val fractions = listOf(
-        0f,
-        TtsRuleOptions.speedFraction(TtsRuleOptions.DEFAULT_SPEED),
-        1f,
-    )
+    val fractions = PLAYBACK_SPEED_SCALE_STOPS.map { TtsRuleOptions.speedFraction(it) }
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
-            Text("0.5x", fontSize = fontSize, color = edgeColor)
-            Text(defaultLabel, fontSize = fontSize, color = defaultColor)
-            Text("2x", fontSize = fontSize, color = edgeColor)
+            PLAYBACK_SPEED_SCALE_STOPS.forEach { speed ->
+                if (speed == TtsRuleOptions.DEFAULT_SPEED) {
+                    Text(defaultLabel, fontSize = fontSize, color = defaultColor)
+                } else {
+                    Text(TtsRuleOptions.formatSpeedLabel(speed), fontSize = fontSize, color = edgeColor)
+                }
+            }
         },
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
