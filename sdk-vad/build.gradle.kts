@@ -38,9 +38,9 @@ afterEvaluate {
     publishing {
         publications {
             register<MavenPublication>("release") {
-                groupId = "org.bindx"
+                groupId = "dev.bindx"
                 artifactId = "client-vad"
-                version = "1.0.0-SNAPSHOT"
+                version = "1.0.0"
                 from(components["release"])
             }
         }

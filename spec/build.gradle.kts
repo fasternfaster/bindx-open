@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     id("kotlin-parcelize")
-    id("maven-publish")
+    alias(libs.plugins.vanniktech.maven.publish)
 }
 
 android {
@@ -30,12 +30,6 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
-    }
 }
 
 dependencies {
@@ -46,15 +40,10 @@ dependencies {
     testImplementation(libs.turbine)
 }
 
-afterEvaluate {
-    publishing {
-        publications {
-            register<MavenPublication>("release") {
-                groupId = "org.bindx"
-                artifactId = "spec"
-                version = "1.0.0-SNAPSHOT"
-                from(components["release"])
-            }
-        }
+mavenPublishing {
+    coordinates("dev.bindx", "spec", "1.0.0")
+    pom {
+        name.set("BindX AIDL Specification")
+        description.set("AIDL interfaces and parcelable contracts for BindX on-device AI inference on Android.")
     }
 }

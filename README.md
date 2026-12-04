@@ -16,7 +16,7 @@ BindX allows Android applications to perform fast, on-device AI inference (text,
 
 ```kotlin
 dependencies {
-    implementation("org.bindx:client:1.0.0")
+    implementation("dev.bindx:client:1.0.0")
 }
 ```
 

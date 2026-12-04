@@ -21,8 +21,8 @@ Behavioral guidelines for working in the open-source client SDK and AIDL specifi
 ```kotlin
 includeBuild("../bindx-open") {
     dependencySubstitution {
-        substitute(module("org.bindx:spec")).using(project(":spec"))
-        substitute(module("org.bindx:client")).using(project(":sdk"))
+        substitute(module("dev.bindx:spec")).using(project(":spec"))
+        substitute(module("dev.bindx:client")).using(project(":sdk"))
     }
 }
 ```
