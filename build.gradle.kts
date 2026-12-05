@@ -14,7 +14,9 @@ sonar {
     properties {
         property("sonar.projectKey", "bindx-open")
         property("sonar.projectName", "BindX Open")
-        property("sonar.host.url", "http://localhost:9000")
+        System.getenv("SONAR_HOST_URL")?.takeIf { it.isNotBlank() }?.let {
+            property("sonar.host.url", it)
+        }
     }
 }
 

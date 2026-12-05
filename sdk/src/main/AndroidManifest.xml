@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Android 11+ (API 30+) package visibility for BindX Runtime daemon and BindX Manager -->
+    <queries>
+        <package android:name="org.bindx.runtime" />
+        <package android:name="org.bindx.manager" />
+    </queries>
+
+</manifest>
