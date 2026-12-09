@@ -270,6 +270,49 @@ class BindXClient(
         }
     }
 
+    fun getAvailablePlatformToolsJson(): String {
+        return try {
+            service.getAvailablePlatformToolsJson() ?: "[]"
+        } catch (_: Exception) {
+            "[]"
+        }
+    }
+
+    fun getAvailablePlatformTools(): List<PlatformToolDescriptor> =
+        parsePlatformToolsJson(getAvailablePlatformToolsJson())
+
+    suspend fun executePlatformTool(
+        requestId: String,
+        toolName: String,
+        argumentsJson: String,
+        optionsJson: String = "{}",
+    ): PlatformToolResult {
+        return try {
+            val pfd = withContext(Dispatchers.IO) {
+                service.executePlatformTool(requestId, toolName, argumentsJson, optionsJson)
+            } ?: return PlatformToolResult(ok = false, error = "Platform tool returned no response pipe.")
+
+            val raw = withContext(Dispatchers.IO) {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { stream ->
+                    stream.bufferedReader(Charsets.UTF_8).readText()
+                }
+            }
+            parsePlatformToolResultJson(raw)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelPlatformTool(requestId)
+            throw e
+        } catch (e: Exception) {
+            PlatformToolResult(ok = false, error = e.message ?: "Platform tool execution failed.")
+        }
+    }
+
+    fun cancelPlatformTool(requestId: String) {
+        try {
+            service.cancelPlatformTool(requestId)
+        } catch (_: Exception) {
+        }
+    }
+
     /**
      * Vocabulary count of text that has not been prefilled.
      * -1 when the resident engine cannot count.

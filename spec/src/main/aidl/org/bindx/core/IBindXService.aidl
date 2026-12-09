@@ -123,4 +123,24 @@ interface IBindXService {
      * Unmet and first-start recommended groups are persisted in the BindX Recipe Wishlist.
      */
     RecipeResolution registerRecipe(in AiRecipe recipe);
+
+    /**
+     * Returns JSON array of platform-brokered tools visible to the calling app.
+     * Filtered by SEC-04.7 allowWebApi when tool.leavesPhone == true.
+     * Never includes API keys or auth headers.
+     */
+    String getAvailablePlatformToolsJson();
+
+    /**
+     * Executes a platform-brokered tool via BindX Manager (BIND_CLOUD).
+     * Returns a read-end ParcelFileDescriptor carrying UTF-8 JSON result.
+     */
+    ParcelFileDescriptor executePlatformTool(
+        String requestId,
+        String toolName,
+        String argumentsJson,
+        String optionsJson
+    );
+
+    void cancelPlatformTool(String requestId);
 }
