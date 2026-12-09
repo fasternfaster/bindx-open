@@ -32,6 +32,14 @@ class PlatformToolModelsTest {
                     "type": "enum",
                     "choices": ["markdown", "text"],
                     "default": "markdown"
+                  },
+                  {
+                    "key": "maxResults",
+                    "label": "Results per search",
+                    "type": "int",
+                    "min": 1,
+                    "max": 20,
+                    "default": "5"
                   }
                 ]
               },
@@ -61,10 +69,17 @@ class PlatformToolModelsTest {
         assertEquals("Firecrawl Extract", fc.title)
         assertTrue(fc.leavesPhone)
         assertTrue(fc.parametersSchemaJson.contains("\"url\""))
-        assertEquals(1, fc.options.size)
+        assertEquals(2, fc.options.size)
         assertEquals("format", fc.options[0].key)
         assertEquals(listOf("markdown", "text"), fc.options[0].choices)
         assertEquals("markdown", fc.options[0].defaultValue)
+        assertNull(fc.options[0].min)
+        assertNull(fc.options[0].max)
+        assertEquals("maxResults", fc.options[1].key)
+        assertEquals("int", fc.options[1].type)
+        assertEquals(1, fc.options[1].min)
+        assertEquals(20, fc.options[1].max)
+        assertEquals("5", fc.options[1].defaultValue)
 
         val local = tools[1]
         assertEquals("local_calc", local.toolName)

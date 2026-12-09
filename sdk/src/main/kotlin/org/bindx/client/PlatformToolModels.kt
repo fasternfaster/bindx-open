@@ -9,6 +9,8 @@ data class PlatformToolOption(
     val type: String,
     val choices: List<String> = emptyList(),
     val defaultValue: String = "",
+    val min: Int? = null,
+    val max: Int? = null,
 )
 
 data class PlatformToolDescriptor(
@@ -74,6 +76,8 @@ fun parsePlatformToolsJson(json: String): List<PlatformToolDescriptor> {
                                     type = optObj.optString("type", "enum"),
                                     choices = choices,
                                     defaultValue = optObj.optString("default", optObj.optString("defaultValue", "")),
+                                    min = if (optObj.has("min") && !optObj.isNull("min")) optObj.optInt("min") else null,
+                                    max = if (optObj.has("max") && !optObj.isNull("max")) optObj.optInt("max") else null,
                                 ),
                             )
                         }
