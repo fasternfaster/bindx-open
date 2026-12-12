@@ -15,18 +15,26 @@ data class InferenceStatusDetail(
     val modelId: String,
     val swapFrom: String,
     val swapTo: String,
+    /**
+     * Prompt-read progress from a server that reports it, as `processed/total`.
+     * Empty when this update is not a prompt read. Omitted from the wire form when empty,
+     * so a detail written before this field still decodes.
+     */
+    val read: String = "",
 ) {
     val isCrossModalitySwap: Boolean
         get() = swapFrom.isNotBlank() && swapTo.isNotBlank() && !swapFrom.equals(swapTo, ignoreCase = true)
 
     companion object {
-        private val KEYS = listOf("v", "modality", "modelId", "swapFrom", "swapTo")
+        private val REQUIRED = listOf("v", "modality", "modelId", "swapFrom", "swapTo")
+        private val OPTIONAL = setOf("read")
 
         fun encode(
             modality: String,
             modelId: String,
             swapFrom: String = "",
             swapTo: String = "",
+            read: String = "",
         ): String {
             val (from, to) = normalizedSwap(swapFrom, swapTo)
             return buildString {
@@ -35,6 +43,7 @@ data class InferenceStatusDetail(
                 append(";modelId=").append(enc(modelId))
                 append(";swapFrom=").append(enc(from))
                 append(";swapTo=").append(enc(to))
+                if (read.isNotBlank()) append(";read=").append(enc(read.trim()))
             }
         }
 
@@ -45,11 +54,11 @@ data class InferenceStatusDetail(
                 val eq = part.indexOf('=')
                 if (eq <= 0) return null
                 val key = part.substring(0, eq)
-                if (key !in KEYS || key in fields) return null
+                if ((key !in REQUIRED && key !in OPTIONAL) || key in fields) return null
                 fields[key] = part.substring(eq + 1)
             }
             if (fields["v"] != "1") return null
-            if (KEYS.any { it !in fields }) return null
+            if (REQUIRED.any { it !in fields }) return null
             return try {
                 val fromRaw = dec(fields.getValue("swapFrom"))
                 val toRaw = dec(fields.getValue("swapTo"))
@@ -59,6 +68,7 @@ data class InferenceStatusDetail(
                     modelId = dec(fields.getValue("modelId")),
                     swapFrom = from,
                     swapTo = to,
+                    read = fields["read"]?.let { dec(it) }.orEmpty(),
                 )
             } catch (_: IllegalArgumentException) {
                 null

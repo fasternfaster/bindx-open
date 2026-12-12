@@ -40,6 +40,16 @@ class InferenceStatusDetailTest {
     }
 
     @Test
+    fun promptRead_roundTripsAndStaysOffTheWireWhenEmpty() {
+        val plain = InferenceStatusDetail.encode(Modality.TEXT_LLM, "lfm")
+        assertTrue(!plain.contains("read="))
+        assertEquals("", InferenceStatusDetail.decode(plain)?.read)
+        val raw = InferenceStatusDetail.encode(Modality.TEXT_LLM, "lfm", read = "120/480")
+        assertEquals("120/480", InferenceStatusDetail.decode(raw)?.read)
+        assertEquals("lfm", InferenceStatusDetail.decode(raw)?.modelId)
+    }
+
+    @Test
     fun missingVersion_isRejected() {
         assertNull(InferenceStatusDetail.decode("modality=TEXT_LLM;modelId=;swapFrom=;swapTo="))
         assertNull(InferenceStatusDetail.decode("v=2;modality=TEXT_LLM;modelId=;swapFrom=;swapTo="))
