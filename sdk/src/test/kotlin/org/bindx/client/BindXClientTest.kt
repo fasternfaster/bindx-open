@@ -747,6 +747,7 @@ class BindXClientTest {
                 "accelerator": "GPU",
                 "hasProjector": false,
                 "cachedBinaryBytes": 64000000,
+                "moeCacheBytes": 2147483648,
                 "availRamBytes": 3000000000,
                 "totalRamBytes": 8000000000,
                 "lowMemory": false,
@@ -769,6 +770,7 @@ class BindXClientTest {
         assertEquals(1500000000L, parsed.weightBytes)
         assertEquals("GPU", parsed.accelerator)
         assertEquals(64000000L, parsed.cachedBinaryBytes)
+        assertEquals(2147483648L, parsed.moeCacheBytes)
         assertEquals(3000000000L, parsed.availRamBytes)
         assertEquals(8000000000L, parsed.totalRamBytes)
         assertTrue(parsed.memoryMeasured)
@@ -796,6 +798,7 @@ class BindXClientTest {
         assertEquals(parsed, client.getModelContextTuning("qwen-2.5"))
         val updated = client.setModelContextTuning("qwen-2.5", 4096, false)!!
         assertEquals(4096, updated.savedContextTokens)
+        assertEquals(0L, updated.moeCacheBytes)
         org.junit.Assert.assertFalse(updated.growToCeiling)
     }
 
