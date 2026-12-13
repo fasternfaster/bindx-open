@@ -28,6 +28,20 @@ data class TextGenerationParams(
     val mixedAudio: Boolean? = null,
     /** Voice prompt/preset for mixed audio (e.g. "Male (US)", "Female (US)"). */
     val mixedVoice: String? = null,
+    /** Optional per-request context length override (Benchmark tuning sweep). Null = Hub pref. */
+    val contextLength: Int? = null,
+    /** Optional per-request thread count override (Benchmark tuning sweep). Null = Hub pref. */
+    val threadCount: Int? = null,
+    /** Optional per-request MoE expert cache size in MiB (Benchmark tuning sweep). Null = Hub pref. */
+    val moeCacheMib: Int? = null,
+    /** Optional TensorFold Fast (4-bit dense, true) vs Exact (8-bit dense, false) override. */
+    val tfFastMode: Boolean? = null,
+    /** Optional TensorFold expert cache precision override (2, 3, or 4 bits). */
+    val tfExpBits: Int? = null,
+    /** Optional TensorFold MTP draft head override. */
+    val tfMtpEnabled: Boolean? = null,
+    /** Optional TensorFold prefill chunk size override (0 = off, or 2..512). */
+    val tfPrefillChunk: Int? = null,
 ) : Parcelable {
     fun hasTemperature(): Boolean = temperature != null
     fun hasMaxTokens(): Boolean = maxTokens != null && maxTokens > 0
@@ -37,4 +51,7 @@ data class TextGenerationParams(
     fun hasTopK(): Boolean = topK != null && topK > 0
     fun hasTopP(): Boolean = topP != null
     fun hasMixedAudio(): Boolean = mixedAudio != null
+    fun hasContextLength(): Boolean = contextLength != null && contextLength > 0
+    fun hasThreadCount(): Boolean = threadCount != null && threadCount > 0
+    fun hasMoeCacheMib(): Boolean = moeCacheMib != null && moeCacheMib > 0
 }
