@@ -105,6 +105,8 @@ data class DiscoveredModel(
     val loadedContextWindow: Int = 0,
     /** Whether Grow-To-Ceiling context scaling is enabled for this model. */
     val growContext: Boolean = false,
+    /** Server-declared supported reasoning effort levels (e.g. `low`, `high`, `xhigh`), empty when unconstrained. */
+    val supportedReasoningEfforts: List<String> = emptyList(),
 )
 
 /**
@@ -1079,6 +1081,9 @@ class BindXClient(
                         hubThinkingLockedOff = obj.optBoolean("hubThinkingLockedOff", false),
                         loadedContextWindow = obj.optInt("loadedContextWindow", 0),
                         growContext = obj.optBoolean("growContext", false),
+                        supportedReasoningEfforts = obj.optJSONArray("supportedReasoningEfforts")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                        } ?: emptyList(),
                     )
                 )
             }
