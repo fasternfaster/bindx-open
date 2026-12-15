@@ -38,15 +38,19 @@ object VoiceNames {
                     clean.equals("default (us)", ignoreCase = true) -> "Default (US)"
 
                 clean.contains("(") && clean.contains(")") -> {
-                    // Already has locale suffix like "Delia (US)" or "Morwenna of the Deep (US)".
+                    // Already has tag like "Delia (US)" or "Harper (Female US)".
                     // Keep spaces. Replacing them with hyphens misses the file on disk.
                     val prefix = clean.substringBefore("(").trim()
-                    val tag = clean.substringAfter("(").substringBefore(")").trim().uppercase(Locale.US)
-                    if (prefix.isBlank() || tag.isBlank()) return@mapNotNull null
+                    val rawTag = clean.substringAfter("(").substringBefore(")").trim()
+                    if (prefix.isBlank() || rawTag.isBlank()) return@mapNotNull null
+                    val formattedTag = rawTag.split(Regex("\\s+")).joinToString(" ") { tok ->
+                        if (tok.length <= 2) tok.uppercase(Locale.US)
+                        else tok.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
+                    }
                     val capPrefix = prefix.replaceFirstChar {
                         if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString()
                     }
-                    "$capPrefix ($tag)"
+                    "$capPrefix ($formattedTag)"
                 }
 
                 else -> {
@@ -58,12 +62,12 @@ object VoiceNames {
         }.distinct()
 
         val defaultList = normalized.filter { it.startsWith("Default", ignoreCase = true) }
-        val usList = normalized.filter { !it.startsWith("Default", ignoreCase = true) && it.endsWith("(US)", ignoreCase = true) }.sorted()
-        val ukList = normalized.filter { !it.startsWith("Default", ignoreCase = true) && it.endsWith("(UK)", ignoreCase = true) }.sorted()
+        val usList = normalized.filter { !it.startsWith("Default", ignoreCase = true) && it.endsWith("US)", ignoreCase = true) }.sorted()
+        val ukList = normalized.filter { !it.startsWith("Default", ignoreCase = true) && it.endsWith("UK)", ignoreCase = true) }.sorted()
         val otherList = normalized.filter {
             !it.startsWith("Default", ignoreCase = true) &&
-                !it.endsWith("(US)", ignoreCase = true) &&
-                !it.endsWith("(UK)", ignoreCase = true)
+                !it.endsWith("US)", ignoreCase = true) &&
+                !it.endsWith("UK)", ignoreCase = true)
         }.sorted()
 
         return defaultList + usList + ukList + otherList
