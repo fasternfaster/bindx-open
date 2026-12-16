@@ -1,6 +1,7 @@
 package org.bindx.runtime.common.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -655,6 +656,11 @@ object MathSymbolFormatter {
      * into an [AnnotatedString] styled for dark UI.
      */
     fun parseInlineMarkdownWithMath(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
+        val isLightSurface = defaultColor != Color.Unspecified && defaultColor.luminance() < 0.5f
+        val boldColor = if (isLightSurface) defaultColor else Color.White
+        val accentColor = if (isLightSurface) Color(0xFF1565C0) else Color(0xFF80D8FF)
+        val inlineCodeBg = if (isLightSurface) Color(0xFFE3ECF5) else Color(0xFF263238)
+        val inlineCodeFg = if (isLightSurface) Color(0xFF0D47A1) else Color(0xFF80D8FF)
         var cursor = 0
         while (cursor < text.length) {
             val regexMatch = inlineMarkdownRegex.find(text, cursor)
@@ -716,7 +722,7 @@ object MathSymbolFormatter {
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
                             fontFamily = FontFamily.Serif,
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
@@ -733,7 +739,7 @@ object MathSymbolFormatter {
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
                             fontFamily = FontFamily.Serif,
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
@@ -750,7 +756,7 @@ object MathSymbolFormatter {
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
                             fontFamily = FontFamily.Serif,
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
@@ -765,7 +771,7 @@ object MathSymbolFormatter {
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
                             fontFamily = FontFamily.Serif,
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
@@ -776,7 +782,7 @@ object MathSymbolFormatter {
                 // **bold**
                 v.startsWith("**") && v.endsWith("**") -> {
                     val inner = parseInlineMarkdownWithMath(match.groupValues[10], defaultColor)
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor))
                     append(inner)
                     pop()
                 }
@@ -796,8 +802,8 @@ object MathSymbolFormatter {
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
-                            background = Color(0xFF263238),
-                            color = Color(0xFF80D8FF),
+                            background = inlineCodeBg,
+                            color = inlineCodeFg,
                         ),
                     )
                     append(" $inner ")
@@ -823,7 +829,7 @@ object MathSymbolFormatter {
                 // [text](https://url): tappable link (opens via the platform URI handler)
                 match.groups[20] != null -> {
                     val inner = parseInlineMarkdownWithMath(match.groupValues[21], defaultColor)
-                    val style = TextLinkStyles(SpanStyle(color = Color(0xFF80D8FF), textDecoration = TextDecoration.Underline))
+                    val style = TextLinkStyles(SpanStyle(color = accentColor, textDecoration = TextDecoration.Underline))
                     withLink(LinkAnnotation.Url(match.groupValues[22], style)) { append(inner) }
                 }
 
@@ -845,12 +851,12 @@ object MathSymbolFormatter {
      * Formats a standalone LaTeX / KaTeX / MathJax block formula into an [AnnotatedString]
      * for block display across Spoke Chat and Inspector.
      */
-    fun formatMathBlock(rawFormula: String): AnnotatedString {
+    fun formatMathBlock(rawFormula: String, defaultColor: Color = Color(0xFF80D8FF)): AnnotatedString {
         val clean = rawFormula.trim()
             .removePrefix("$$").removeSuffix("$$")
             .removePrefix("\\[").removeSuffix("\\]")
             .trim()
         val formatted = formatSymbols(clean, math = true)
-        return parseInlineMarkdownWithMath(formatted, Color(0xFF80D8FF))
+        return parseInlineMarkdownWithMath(formatted, defaultColor)
     }
 }

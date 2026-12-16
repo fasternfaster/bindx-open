@@ -45,4 +45,42 @@ class InlineMarkdownLinkTest {
         assertTrue(subSup.spanStyles.any { it.item.baselineShift == BaselineShift.Subscript })
         assertTrue(subSup.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript })
     }
+
+    @Test
+    fun inlineMarkdownAdaptsBoldCodeAndLinksForLightBackground() {
+        val darkInk = Color(0xFF141820)
+        val lightStyled = MathSymbolFormatter.parseInlineMarkdownWithMath(
+            "**Bold** and `code` and [link](https://example.org)",
+            darkInk,
+        )
+        assertTrue(lightStyled.spanStyles.any { it.item.color == darkInk })
+        assertTrue(
+            lightStyled.spanStyles.any {
+                it.item.background == Color(0xFFE3ECF5) && it.item.color == Color(0xFF0D47A1)
+            },
+        )
+        val lightLinks = lightStyled.getLinkAnnotations(0, lightStyled.length)
+        assertEquals(1, lightLinks.size)
+        assertEquals(
+            Color(0xFF1565C0),
+            (lightLinks[0].item as LinkAnnotation.Url).styles?.style?.color,
+        )
+
+        val darkStyled = MathSymbolFormatter.parseInlineMarkdownWithMath(
+            "**Bold** and `code` and [link](https://example.org)",
+            Color.White,
+        )
+        assertTrue(darkStyled.spanStyles.any { it.item.color == Color.White })
+        assertTrue(
+            darkStyled.spanStyles.any {
+                it.item.background == Color(0xFF263238) && it.item.color == Color(0xFF80D8FF)
+            },
+        )
+        val darkLinks = darkStyled.getLinkAnnotations(0, darkStyled.length)
+        assertEquals(1, darkLinks.size)
+        assertEquals(
+            Color(0xFF80D8FF),
+            (darkLinks[0].item as LinkAnnotation.Url).styles?.style?.color,
+        )
+    }
 }
