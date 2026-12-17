@@ -21,13 +21,22 @@ data class InferenceStatusDetail(
      * so a detail written before this field still decodes.
      */
     val read: String = "",
+    /**
+     * Name of the tool currently streaming arguments (e.g. `canvas_write`), or empty.
+     * Omitted from the wire form when empty for full backward compatibility.
+     */
+    val toolName: String = "",
+    /**
+     * Latest streamed arguments preview for [toolName] (capped for Binder parcel safety), or empty.
+     */
+    val toolPreview: String = "",
 ) {
     val isCrossModalitySwap: Boolean
         get() = swapFrom.isNotBlank() && swapTo.isNotBlank() && !swapFrom.equals(swapTo, ignoreCase = true)
 
     companion object {
         private val REQUIRED = listOf("v", "modality", "modelId", "swapFrom", "swapTo")
-        private val OPTIONAL = setOf("read")
+        private val OPTIONAL = setOf("read", "toolName", "toolPreview")
 
         fun encode(
             modality: String,
@@ -35,6 +44,8 @@ data class InferenceStatusDetail(
             swapFrom: String = "",
             swapTo: String = "",
             read: String = "",
+            toolName: String = "",
+            toolPreview: String = "",
         ): String {
             val (from, to) = normalizedSwap(swapFrom, swapTo)
             return buildString {
@@ -44,6 +55,8 @@ data class InferenceStatusDetail(
                 append(";swapFrom=").append(enc(from))
                 append(";swapTo=").append(enc(to))
                 if (read.isNotBlank()) append(";read=").append(enc(read.trim()))
+                if (toolName.isNotBlank()) append(";toolName=").append(enc(toolName.trim()))
+                if (toolPreview.isNotEmpty()) append(";toolPreview=").append(enc(toolPreview))
             }
         }
 
@@ -69,6 +82,8 @@ data class InferenceStatusDetail(
                     swapFrom = from,
                     swapTo = to,
                     read = fields["read"]?.let { dec(it) }.orEmpty(),
+                    toolName = fields["toolName"]?.let { dec(it) }.orEmpty(),
+                    toolPreview = fields["toolPreview"]?.let { dec(it) }.orEmpty(),
                 )
             } catch (_: IllegalArgumentException) {
                 null
