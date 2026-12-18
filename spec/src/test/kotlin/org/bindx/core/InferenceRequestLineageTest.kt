@@ -18,6 +18,15 @@ class InferenceRequestLineageTest {
     fun silentDefaultsFalse() {
         val request = InferenceRequest(requestId = "r", prompt = "p")
         assertFalse(request.silent)
+        assertTrue(request.writesInspectorRow())
+    }
+
+    @Test
+    fun silentWithoutAudioStillWritesInspectorRow() {
+        val silentText = InferenceRequest(requestId = "r", prompt = "p", silent = true)
+        assertTrue(silentText.writesInspectorRow())
+        val preload = InferenceRequest(requestId = "r2", prompt = "", executionMode = ExecutionMode.PRELOAD)
+        assertFalse(preload.writesInspectorRow())
     }
 
     @Test

@@ -109,8 +109,13 @@ data class InferenceRequest(
     val expectWarmMedia: Boolean = false,
     val modelConstraint: @WriteWith<OptionalModelConstraintParceler> ModelConstraint? = null,
 ) : Parcelable {
-    /** A preload has no prompt. A silent turn is the caller's own record. Neither is an Inspector row. */
-    fun writesInspectorRow(): Boolean = executionMode != ExecutionMode.PRELOAD && !silent
+    /**
+     * Preloads have no prompt, and silent voice detection/transcription turns (`silent && audioMemories.isNotEmpty()`)
+     * skip Inspector rows. Every other turn — even when `silent = true` — writes an Inspector audit row so apps
+     * cannot evade audit logging.
+     */
+    fun writesInspectorRow(): Boolean =
+        executionMode != ExecutionMode.PRELOAD && !(silent && audioMemories.isNotEmpty())
 
     companion object {
         /**
